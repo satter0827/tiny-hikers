@@ -12,8 +12,8 @@
       };
       buildConfigurationList = AB5000000000000000000004;
       compatibilityVersion = "Xcode 15.0";
-      developmentRegion = ja;
-      knownRegions = (ja, en, Base);
+      developmentRegion = en;
+      knownRegions = (ja, en, "zh-Hant", ko, Base);
       mainGroup = AB5000000000000000000005;
       productRefGroup = AB5000000000000000000006;
       packageReferences = (AB5000000000000000000007);
@@ -47,12 +47,12 @@
     AB5000000000000000000004 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000020, AB5000000000000000000021); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
     AB5000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000022, AB5000000000000000000023); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
     AB5000000000000000000009 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000024, AB5000000000000000000025); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-    AB5000000000000000000005 = { isa = PBXGroup; children = (AB5000000000000000000026, AB5000000000000000000027, AB5000000000000000000028, AB5000000000000000000033, AB5000000000000000000006); sourceTree = "<group>"; };
+    AB5000000000000000000005 = { isa = PBXGroup; children = (AB5000000000000000000026, AB5000000000000000000027, AB5000000000000000000028, AB5000000000000000000033, AB5000000000000000000035, AB5000000000000000000006); sourceTree = "<group>"; };
     AB5000000000000000000006 = { isa = PBXGroup; children = (AB5000000000000000000014, AB5000000000000000000019); name = Products; sourceTree = "<group>"; };
     AB5000000000000000000007 = { isa = XCLocalSwiftPackageReference; relativePath = ".."; };
     AB5000000000000000000010 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000029); runOnlyForDeploymentPostprocessing = 0; };
     AB5000000000000000000011 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000030); runOnlyForDeploymentPostprocessing = 0; };
-    AB5000000000000000000012 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000034); runOnlyForDeploymentPostprocessing = 0; };
+    AB5000000000000000000012 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000034, AB5000000000000000000036); runOnlyForDeploymentPostprocessing = 0; };
     AB5000000000000000000013 = { isa = XCSwiftPackageProductDependency; package = AB5000000000000000000007; productName = HikersUI; };
     AB5000000000000000000014 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TinyHikers.app; sourceTree = BUILT_PRODUCTS_DIR; };
     AB5000000000000000000015 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000031); runOnlyForDeploymentPostprocessing = 0; };
@@ -69,6 +69,12 @@
     AB5000000000000000000032 = { isa = PBXContainerItemProxy; containerPortal = AB5000000000000000000001; proxyType = 1; remoteGlobalIDString = AB5000000000000000000002; remoteInfo = TinyHikers; };
     AB5000000000000000000033 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
     AB5000000000000000000034 = { isa = PBXBuildFile; fileRef = AB5000000000000000000033; };
+    AB5000000000000000000035 = { isa = PBXVariantGroup; children = (AB5000000000000000000037, AB5000000000000000000038, AB5000000000000000000039, AB5000000000000000000040); name = InfoPlist.strings; sourceTree = "<group>"; };
+    AB5000000000000000000036 = { isa = PBXBuildFile; fileRef = AB5000000000000000000035; };
+    AB5000000000000000000037 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+    AB5000000000000000000038 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+    AB5000000000000000000039 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+    AB5000000000000000000040 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
     AB5000000000000000000020 = {
       isa = XCBuildConfiguration;
       buildSettings = {
