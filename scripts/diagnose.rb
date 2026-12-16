@@ -59,13 +59,15 @@ def test_summary
       line.gsub(Dir.pwd + "/", "").gsub(Dir.home, "~")
     end
   end
-  result = Dir["build/ios/Logs/Test/*.xcresult"].select { |d| File.file?("#{d}/Info.plist") }.max_by { |item| File.mtime(item) }
-  if result
+  # xcresulttool changes the bundle directory timestamp when reading it.
+  manifest = Dir["build/ios/Logs/Test/*.xcresult/Info.plist"].max_by { |item| File.mtime(item) }
+  if manifest
+    result = File.dirname(manifest)
     raw = capture("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result)
     summary = JSON.parse(raw)
     report[:simulator] = { bundle: result, result: summary["result"], failures: summary["testFailures"] }
     trace = "build/ui-events.jsonl"
-    if File.file?(trace) && File.mtime(trace) >= File.mtime(result) && (!File.file?("build/ui-start") || File.mtime(trace) >= File.mtime("build/ui-start"))
+    if File.file?(trace) && File.mtime(trace) >= File.mtime(manifest) && (!File.file?("build/ui-start") || File.mtime(trace) >= File.mtime("build/ui-start"))
       report[:events] = parse_lines(File.read(trace)).last(50)
     end
   end

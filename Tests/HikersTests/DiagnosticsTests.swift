@@ -139,8 +139,10 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     studio.choose(.dogs)
     let bridge = try #require(studio.game.actors.first { $0.kind == .bridge })
     let red = try #require(studio.game.actors.first { $0.kind == .red })
+    let deck = studio.game.paths.count
+    #expect(red.floor == deck)
     studio.grab(bridge.id)
-    studio.game.drag(to: bridge.position, velocity: .zero)
+    studio.drag(to: bridge.position)
     studio.putAway(bridge.id)
     studio.undo()
     studio.tap(red.id)
@@ -155,8 +157,9 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     let effect = try #require(events.first { $0.event == .supportChanged && $0.details.actor == red.id })
     #expect(events.contains { $0.event == .sample && $0.details.sample == .dogs && $0.details.seed != nil })
     #expect(grab.operation == effect.operation && grab.details.actor == bridge.id)
-    #expect(effect.details.previousFloor == 2 && effect.details.action == .air)
-    #expect(effect.reason == .bridgeRemoved && effect.details.related == bridge.id)
+    #expect(events.contains { $0.operation == grab.operation && $0.event == .removed })
+    #expect(effect.details.previousFloor == deck && effect.details.action == .air)
+    #expect(effect.reason == .bridgeMoved && effect.details.related == bridge.id)
     #expect(!events.contains { $0.level == .fault })
     #expect(events.contains { $0.event == .slowUpdate })
     let before = Simulation(sample: .dogs, seed: 12)
@@ -167,6 +170,28 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     Trace(diagnostics).changes(from: before, to: after, target: bridge.id, reason: .bridgeRemoved)
     let faults = try await entries(diagnostics).filter { $0.level == .fault }
     #expect(faults.map(\.reason) == [.invalidFloor, .unrelatedRider])
+}
+
+@Test func returnTraceConnectsStartAndLanding() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root)
+    let path = try #require(Ridge([CGPoint(x: 35, y: 315), CGPoint(x: 365, y: 315)]))
+    var game = Simulation(paths: [path], aspect: 1, seed: 17)
+    game.add(.yellow, at: path.at(300))
+    game.add(.red, at: path.at(140))
+    let id = game.actors[1].id
+    game.actors[1].launch(.zero)
+    game.actors[1].peril = .absent(1)
+    Trace.$current.withValue(Trace(diagnostics)) {
+        for _ in 0..<170 { game.step() }
+    }
+    let events = try await entries(diagnostics).filter { $0.details.actor == id }
+    let start = try #require(events.first { $0.event == .returnStarted })
+    let end = try #require(events.first { $0.event == .returned })
+    #expect(start.operation == end.operation && start.sequence < end.sequence)
+    #expect(start.details.returnStyle != nil && start.details.returnStyle == end.details.returnStyle)
+    #expect(end.details.floor == 0)
 }
 
 @MainActor @Test func intentionalPausesAreNotSlowUpdates() async throws {

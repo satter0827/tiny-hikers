@@ -67,7 +67,7 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
-3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの整数値です。見本の `seed` は64ビット整数のまま扱います。
+3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの名前です。見本の `seed` は64ビット整数のまま扱います。
 4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
 5. 処理が遅い場合はInstrumentsのSignpostsでRestore、Checkpoint、Photo analysis、Terrain、Encodeの区間を比較します。クラッシュは配布時のアーカイブを使ってXcode Organizerで該当箇所を確認します。
 

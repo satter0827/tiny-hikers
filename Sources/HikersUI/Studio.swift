@@ -10,7 +10,8 @@ struct Camera: Equatable {
     var offset = CGSize.zero
     var full = false
 
-    func fitted(to size: CGSize, in area: CGSize, path: Ridge?) -> Camera {
+    func fitted(to size: CGSize, in area: CGSize, path: Ridge?, placing: Bool = false) -> Camera {
+        if placing && self == Camera() { return Camera(full: true) }
         guard !full, zoom == 1, offset == .zero, let path, area.width > 0, area.height > 0 else {
             return self
         }
@@ -57,6 +58,7 @@ struct Draft {
         defer { stroke = [] }
         if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
             paths.remove(at: hit.index)
+            if paths.isEmpty { erase = false }
             invalid = false
         } else if !erase, let path = Ridge(stroke) {
             paths.append(path); invalid = false
@@ -90,6 +92,7 @@ struct Draft {
     var deleted: Actor?
     var anchor: CGPoint?
     var feedback: String?
+    var ropeHint: UUID?
     var frozen: Bool { paused || draft != nil || reviewing }
     private var recording = Recording()
     private var time: Double?
@@ -148,14 +151,37 @@ struct Draft {
             .grab, Evidence(tick: game.tick, actor: id, floor: game.actors.first { $0.id == id }?.floor))
     }
 
-    func release(velocity: CGPoint = .zero, interrupted: Bool = false) {
-        guard let id = game.grabbed else { game.release(velocity: velocity); return }
+    func drag(to point: CGPoint, feeling: Double = 0, paused: Bool = false) {
+        // A deck is lifted on the first drag, before the player decides where to drop it.
+        guard let trace = dragTrace, let id = game.grabbed,
+            game.actors.contains(where: { $0.id == id && $0.span != nil })
+        else {
+            game.drag(to: point, feeling: feeling, paused: paused)
+            return
+        }
         let before = game
-        game.release(velocity: velocity)
-        dragTrace?.record(
-            .release, reason: interrupted ? .interrupted : .placement, Evidence(tick: game.tick, actor: id))
-        dragTrace?.changes(from: before, to: game, target: id, reason: .bridgeMoved)
+        game.drag(to: point, feeling: feeling, paused: paused)
+        trace.changes(from: before, to: game, target: id, reason: .bridgeMoved)
+    }
+
+    @discardableResult func release(
+        velocity: CGPoint = .zero, feeling: Double = 0, interrupted: Bool = false
+    ) -> Bool {
+        let id = game.grabbed
+        let accepted: Bool
+        if interrupted {
+            game.cancelTouch()
+            accepted = true
+        } else {
+            accepted = game.release(velocity: velocity, feeling: feeling)
+        }
+        if let id {
+            dragTrace?.record(
+                accepted ? .release : .rejected, reason: interrupted ? .interrupted : .placement,
+                Evidence(tick: game.tick, actor: id))
+        }
         dragTrace = nil
+        return accepted
     }
 
     func tap(_ id: Int) {
@@ -253,7 +279,7 @@ struct Draft {
     private func replace(_ new: World) {
         resume()
         motion = operation()
-        world = new; paused = false
+        world = new; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
@@ -297,7 +323,10 @@ struct Draft {
         trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
-    func place(_ kind: Kind, at point: CGPoint? = nil) {
+    func place(
+        _ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero,
+        feeling: Double = 0
+    ) {
         guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
@@ -309,10 +338,22 @@ struct Draft {
             if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
             return
         }
-        let r = game.paths[0]
+        let view = viewport ?? CGRect(origin: .zero, size: game.size)
         let step = Double(game.actors.count % 7 + 1) / 8
-        let p = point ?? r.at(r.left + step * r.width)
-        let id = game.add(kind, at: p)
+        // A tray tap aims inside the current crop. A direct drag keeps its own position.
+        let foot = game.floors.lazy.compactMap { path -> CGPoint? in
+            let start = max(view.minX, path.left), end = min(view.maxX, path.right)
+            guard start < end else { return nil }
+            let candidate = path.at(start + step * (end - start))
+            return view.contains(candidate) ? candidate : path.points.first(where: view.contains)
+        }.first
+        let top = view.minY + min(kind.height, view.height / 2)
+        let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
+        let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
+        let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
+        let id = game.drop(
+            kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
+        if id == nil && kind == .rope { ropeHint = UUID() }
         operation()?.record(
             id == nil ? .rejected : .added, reason: .placement,
             Evidence(tick: game.tick, actor: id, kind: kind, floor: id == nil ? nil : game.actors.last?.floor)
@@ -387,7 +428,7 @@ extension Trace {
             }
             var cause = deck == nil && reason != .impact ? Reason.placement : reason
             if let deck, let floor = old.floor, floor != deck {
-                let shifts = reason == .bridgeRemoved && floor > deck
+                let shifts = floor > deck && floorCount < before.paths.count + bridges.count
                 if actor.floor != (shifts ? floor - 1 : floor) {
                     record(.invalidState, .fault, reason: .unrelatedRider, details)
                 }

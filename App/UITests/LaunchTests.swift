@@ -75,10 +75,10 @@ import XCTest
         let app = launch(isolated: true)
         tap("photos", in: app)
         tap("team", in: app)
-        tap("add-2", in: app)
+        tap("add-green", in: app)
         tap("team", in: app)
         tap("tools", in: app)
-        tap("add-4", in: app)
+        tap("add-tent", in: app)
         tap("tools", in: app)
         capture("personal-photo")
         tap("menu", in: app)
@@ -117,9 +117,16 @@ import XCTest
             forDuration: 0.15, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94)))
         tap("undo", in: app)
         tap("team", in: app)
-        tap("add-2", in: app)
+        tap("add-green", in: app)
         tap("tools", in: app)
-        tap("add-5", in: app)
+        for gear in ["seesaw", "rope", "balloon", "ball"] {
+            let item = app.buttons["add-\(gear)"]
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(item.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(item.frame.height, 44)
+            tap("add-\(gear)", in: app)
+        }
+        capture("course")
         tap("tools", in: app)
         tap("capture", in: app)
         tap("play", in: app)
@@ -143,10 +150,24 @@ import XCTest
         tap("Flan", in: app)
         capture("pudding")
         tap("menu", in: app)
+        tap("一時停止", in: app)
+        tap("tools", in: app)
+        let ball = app.buttons["add-ball"]
+        XCTAssertTrue(ball.waitForExistence(timeout: 5))
+        let launch = app.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.55))
+        ball.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.15, thenDragTo: launch)
+        let stage = app.descendants(matching: .any)["stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 5))
+        XCTAssertEqual(stage.value as? String, "隊員3人、道具2個")
+        capture("seesaw-drop")
+        tap("tools", in: app)
+        tap("再開", in: app)
+        tap("menu", in: app)
         tap("Dogs", in: app)
         tap("tools", in: app)
         capture("playground")
-        tap("add-7", in: app)
+        tap("add-bridge", in: app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.35)).tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)).tap()
         tap("capture", in: app)
@@ -159,13 +180,13 @@ import XCTest
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         capture("landscape-overview")
         tap("tools", in: app)
-        for n in 3...8 {
+        for n in ["rice", "tent", "ball", "spring", "bridge", "seesaw", "rope", "balloon"] {
             let button = app.buttons["add-\(n)"]
             XCTAssertTrue(button.isHittable)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
             XCTAssertGreaterThanOrEqual(button.frame.width, 44)
         }
-        tap("add-6", in: app)
+        tap("add-spring", in: app)
         tap("tools", in: app)
         tap("capture", in: app)
         capture("landscape-capture")

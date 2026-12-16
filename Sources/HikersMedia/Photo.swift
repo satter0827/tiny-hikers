@@ -10,12 +10,19 @@ public enum MediaError: Error {
 public struct Photo: Sendable {
     public static let maximumSide = 1920
     public let image: CGImage
-    public let subjects: Subjects?
+    public let paths: [Ridge]
     public var aspect: Double { Double(image.width) / Double(image.height) }
 
     public init(image: CGImage, subjects: Subjects?) {
         self.image = image
-        self.subjects = subjects
+        if let trace = Trace.current {
+            paths = trace.measure("Terrain") { Self.terrain(image, subjects: subjects) }
+            trace.record(
+                .terrainReady, .notice, reason: paths.isEmpty ? .manual : .automatic,
+                Evidence(count: paths.count))
+        } else {
+            paths = Self.terrain(image, subjects: subjects)
+        }
     }
 
     public static func load(_ data: Data) async throws -> Photo {
@@ -54,7 +61,7 @@ public struct Photo: Sendable {
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do { try perform(handler, request) } catch {
             Trace.current?.record(.visionFallback, .notice, reason: .vision, error: error)
-            return contrastRidge(image)
+            return nil
         }
         guard let mask = request.results?.first?.instanceMask else {
             Trace.current?.record(.visionResult, .notice, reason: .noSubject)
@@ -84,20 +91,22 @@ public struct Photo: Sendable {
         return Subjects(width: w, height: h, labels: labels)
     }
 
-    // If Vision cannot run, look for one continuous edge below a quiet background.
-    // A successful Vision request with no subject still goes straight to drawing.
-    static func contrastRidge(_ image: CGImage) -> Subjects? {
+    /// Vision supplies silhouettes. Follow separate horizontal edges for ledges below them.
+    static func terrain(_ image: CGImage, subjects: Subjects? = nil) -> [Ridge] {
+        let aspect = Double(image.width) / Double(image.height)
+        let primary = subjects?.paths(aspect: aspect) ?? []
+        let size = Terrain.size(aspect: aspect)
         let ratio = min(1, 256.0 / Double(max(image.width, image.height)))
-        let w = Int(Double(image.width) * ratio)
-        let h = Int(Double(image.height) * ratio)
-        guard min(w, h) >= 24,
+        let w = max(16, Int(Double(image.width) * ratio))
+        let h = max(16, Int(Double(image.height) * ratio))
+        guard
             let context = CGContext(
                 data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
             ),
             let data = context.data
-        else { return nil }
+        else { return primary }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         defer { withExtendedLifetime(context) {} }
@@ -109,27 +118,62 @@ public struct Photo: Sendable {
             }
             return peak
         }
-        let threshold = 55
-        var labels = [UInt8](repeating: 0, count: w * h)
+        let dx = size.width / Double(w), dy = size.height / Double(h)
         let minimumSpan = max(8, w / 5)
-        var segment = [Int]()
-        func finish() {
-            if segment.count >= minimumSpan {
-                for index in segment { labels[index] = 1 }
+        var traces = [[CGPoint]](), lines = [Ridge]()
+        var detail = 0
+        func finish(_ trace: [CGPoint]) {
+            guard trace.count >= minimumSpan else { return }
+            let smoothed = trace.indices.map { i in
+                let slice = trace[max(0, i - 2)...min(i + 2, trace.count - 1)]
+                return CGPoint(x: trace[i].x, y: slice.map(\.y).sorted()[slice.count / 2])
             }
-            segment.removeAll(keepingCapacity: true)
+            if let path = Ridge(smoothed) { lines.append(path) }
         }
         for x in 0..<w {
-            let edge = (2..<(h - 2)).first { y in
+            let u = (Double(x) + 0.5) * dx
+            guard u >= 26, u <= size.width - 26 else { continue }
+            var next = [[CGPoint]]()
+            var previous = -5
+            for y in 2..<(h - 2) {
                 let i = y * w + x
-                return contrast(i - 2 * w, i) >= threshold && contrast(i - 2 * w, i + w) >= threshold
+                let difference = contrast(i - 2 * w, i + w)
+                // An isolated step has local contrast even when the image is short.
+                if contrast(i - w, i) >= 26 { detail += 1 }
+                guard difference >= 55, y - previous >= 4, contrast(i - 2 * w, i) >= 45 else { continue }
+                let v = Double(y) * dy
+                guard v >= 40, v <= size.height - 10 else { continue }
+                previous = y
+                let point = CGPoint(x: u, y: v)
+                if let match = traces.indices.min(by: {
+                    abs(traces[$0].last!.y - v) < abs(traces[$1].last!.y - v)
+                }), abs(traces[match].last!.y - v) <= min(30, 3 * dy) {
+                    var trace = traces.remove(at: match)
+                    trace.append(point)
+                    next.append(trace)
+                } else {
+                    next.append([point])
+                }
             }
-            guard let y = edge, y >= h / 12 else { finish(); continue }
-            if let last = segment.last, abs(last / w - y) > h / 16 { finish() }
-            segment.append(y * w + x)
+            for trace in traces { finish(trace) }
+            traces = next
         }
-        finish()
-        guard labels.contains(1) else { return nil }
-        return Subjects(width: w, height: h, labels: labels)
+        for trace in traces { finish(trace) }
+        // Uniform and softly shaded backgrounds can still get a spurious Vision label.
+        guard detail >= 4 else { return [] }
+        var paths = primary
+        let lowerBound = primary.first?.points.map(\.y).min() ?? 0
+        let limit = min(24, paths.count + 4)
+        for line in lines.sorted(by: { $0.width > $1.width }) where paths.count < limit {
+            guard let top = line.points.map(\.y).min(), top >= lowerBound else { continue }
+            let overlaps = paths.contains { existing in
+                line.points.contains { p in
+                    let other = existing.at(p.x)
+                    return abs(other.x - p.x) < 16 && abs(other.y - p.y) < Kind.red.height * 0.86
+                }
+            }
+            if !overlaps { paths.append(line) }
+        }
+        return paths
     }
 }

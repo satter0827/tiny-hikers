@@ -1,12 +1,24 @@
 import CoreGraphics
 import Foundation
 
-public enum Kind: Int, CaseIterable, Codable, Sendable {
-    case red, yellow, green, rice, tent, ball, spring, bridge, flag
-    public var person: Bool { rawValue <= Kind.green.rawValue }
+public enum Kind: String, CaseIterable, Codable, Sendable {
+    case red, yellow, green, rice, tent, ball, spring, bridge, seesaw, rope, balloon
+    public var person: Bool { self == .red || self == .yellow || self == .green }
     public var loose: Bool { self == .ball || self == .rice }
     public var name: String {
-        ["隊長", "お世話好き", "食いしん坊", "おにぎり", "テント", "ボール", "トランポリン", "つり橋", "旗"][rawValue]
+        switch self {
+        case .red: "冒険好き"
+        case .yellow: "仲間好き"
+        case .green: "食いしん坊"
+        case .rice: "おにぎり"
+        case .tent: "テント"
+        case .ball: "ボール"
+        case .spring: "トランポリン"
+        case .bridge: "つり橋"
+        case .seesaw: "シーソー"
+        case .rope: "ロープ"
+        case .balloon: "風船"
+        }
     }
     public var height: Double {
         switch self {
@@ -15,12 +27,13 @@ public enum Kind: Int, CaseIterable, Codable, Sendable {
         case .tent: 58
         case .spring: 33
         case .bridge: 40
-        case .flag: 63
+        case .seesaw: 32
+        case .rope: 34
+        case .balloon: 48
         default: 72
         }
     }
 }
-
 public enum Action: String, Codable, Sendable {
     case idle, walk, air, sleep, snack, wave, dangling
 }
@@ -37,6 +50,34 @@ public struct Actor: Identifiable, Codable, Equatable, Sendable {
     public var angle = 0.0
     public var effect = 0.0
     public var span: Ridge?
+    public internal(set) var peril: Peril?
+    public internal(set) var support: Int?
+    public internal(set) var tether: Int?
+    public internal(set) var length = 0.0
+    public internal(set) var turn = 0.0
+    public internal(set) var landingImpact = 0.0
+    public internal(set) var lastReturn: ReturnStyle?
+    var grace = 0.0
+    var contactDelay = 0.0
+    var rideTime = 0.0
+    public var visible: Bool {
+        if case .absent = peril { return false }
+        return true
+    }
+    var available: Bool {
+        visible && peril == nil && action != .dangling && carriedBy == nil && tether == nil
+    }
+    var settled: Bool { available && floor != nil && support == nil }
+    public var ropeEnd: CGPoint { position.offset(sin(angle) * length, cos(angle) * length) }
+    public var pivot: CGPoint { position.offset(0, -kind.height * 0.62) }
+    public func seat(_ dx: Double) -> CGPoint { pivot.offset(dx, tan(angle) * dx) }
+
+    public internal(set) var personality = Personality()
+    public internal(set) var reaching = false
+    public internal(set) var onFinger = false
+    public internal(set) var peeking = false
+    var responding = false
+    var afterPlay = false
     var goal: CGPoint?
     var target: Int?
     var lastTarget: Int?
@@ -56,11 +97,15 @@ public struct Simulation: Codable, Sendable {
     public internal(set) var tick = 0
     public internal(set) var impact = false
     var pendingImpact: Bool?
-    private var serial = 0
+    var lost: LostGear?
+    var groupReturn: ReturnStyle?
+
+    var serial = 0
     private var seed: UInt64
-    private var held: [Int] = []
+    var held: [Int] = []
     private var pickup: Actor?
-    private var dragSpeed = CGPoint.zero
+    var hand = Hand()
+    var signal: Signal?
     public var grabbed: Int? { held.first }
     public var obstacle: CGPoint?
     public var floors: [Ridge] { paths + actors.compactMap(\.span) }
@@ -71,7 +116,11 @@ public struct Simulation: Codable, Sendable {
         let ground = floors
         // Decoding bypasses the checks in add, grab and Ridge.init.
         guard size.width > 0, size.height > 0, !paths.isEmpty, held.isEmpty, pickup == nil,
-            population <= Self.peopleLimit, actors.count - population <= Self.itemLimit,
+            hand == Hand(), population <= Self.peopleLimit,
+            Kind.allCases.filter(\.person).allSatisfy({ kind in
+                let slots = actors.filter { $0.kind == kind }.map { $0.personality.slot }
+                return Set(slots).count == slots.count
+            }), actors.count - population <= Self.itemLimit,
             ids.count == actors.count, serial >= 0, serial <= Int32.max,
             tick >= 0, tick < Int.max / 2,
             ground.allSatisfy({ ridge in
@@ -81,12 +130,32 @@ public struct Simulation: Codable, Sendable {
                     }
             })
         else { return false }
+        if let signal,
+            !(0...tick).contains(signal.tick) || !(1...3).contains(signal.count)
+                || signal.invited.count > Self.peopleLimit
+        {
+            return false
+        }
+        if let lost, !(0...tick).contains(lost.tick) || lost.kind.person || lost.kind == .bridge {
+            return false
+        }
         return actors.allSatisfy { a in
             a.id > 0 && a.id <= serial && a.action != .dangling
                 && (a.floor.map { ground.indices.contains($0) } ?? true)
                 && (a.kind == .bridge) == (a.span != nil)
+                && a.validMotion(in: self) && a.personality.valid && !a.onFinger
                 && (a.carriedBy.map { ids.contains($0) && $0 != a.id } ?? true)
         }
+    }
+
+    init(layout: NumberedLayout) {
+        size = layout.size
+        paths = layout.paths
+        seed = layout.seed
+        serial = layout.serial
+        tick = layout.tick
+        impact = layout.impact
+        pendingImpact = layout.pendingImpact
     }
 
     public init(paths: [Ridge], aspect: Double, seed: UInt64 = .random(in: 1...UInt64.max)) {
@@ -122,14 +191,16 @@ public struct Simulation: Codable, Sendable {
         switch sample {
         case .cat:
             positions = [44, 271, 162]
+            add(.spring, at: paths[1].at(232))
             add(.tent, at: paths[0].at(127))
             add(.rice, at: paths[0].at(325))
-        case .flan: positions = [80, 140, 193]
+        case .flan:
+            positions = [80, 140, 193]
         case .dogs:
             positions = [206, 52, 337]
             addBridge(from: paths[0].at(134), to: paths[1].at(267))
             add(.spring, at: paths[0].at(97))
-            add(.flag, at: paths[1].at(364))
+            add(.rope, at: paths[0].at(145))
         }
         for (kind, x) in zip([Kind.red, .yellow, .green], positions) {
             let ridge =
@@ -137,6 +208,7 @@ public struct Simulation: Codable, Sendable {
                 ? floors.last! : paths[sample == .dogs && kind == .green ? 1 : 0]
             add(kind, at: ridge.at(x))
         }
+        if sample == .flan { add(.seesaw, at: paths[2].at(245)) }
         if sample == .cat {
             let food = actors.first(where: { $0.kind == .rice })?.id
             for i in actors.indices {
@@ -160,20 +232,70 @@ public struct Simulation: Codable, Sendable {
         kind.person ? population < Self.peopleLimit : actors.count - population < Self.itemLimit
     }
 
-    @discardableResult public mutating func add(_ kind: Kind, at p: CGPoint) -> Int? {
+    /// Only initial scenery and fixtures are placed directly on a surface.
+    @discardableResult mutating func add(_ kind: Kind, at p: CGPoint) -> Int? {
+        if kind == .bridge { return addBridge(from: p.offset(-65, 0), to: p.offset(65, 0)) }
+        guard let foot = floors.nearest(p), let id = spawn(kind, at: foot.point) else { return nil }
+        actors[actors.count - 1].land(foot)
+        if kind == .rope { actors[actors.count - 1].length = ropeLength(at: foot.point) }
+        if !kind.person { attract(id: id) }
+        return id
+    }
+
+    private mutating func spawn(_ kind: Kind, at point: CGPoint, reserving saved: Actor? = nil) -> Int? {
         guard canAdd(kind) else { return nil }
-        if kind == .bridge {
-            return addBridge(from: p.offset(-65, 0), to: p.offset(65, 0))
-        }
-        guard let foot = floors.nearest(p) else { return nil }
         serial += 1
         let pace = (kind == .green ? 47.0 : kind == .red ? 68 : 57) * (0.8 + random() * 0.4)
-        var actor = Actor(id: serial, kind: kind, pace: pace, position: foot.point, floor: foot.index)
-        actor.facing = foot.point.x < size.width / 2 ? 1 : -1
+        var actor = Actor(id: serial, kind: kind, pace: pace, position: point)
+        if kind.person { actor.personality.slot = freeSlot(for: kind, reserving: saved) }
+        actor.facing = point.x < size.width / 2 ? 1 : -1
         actor.effect = 0.35
+        actor.launch(.zero)
         actors.append(actor)
-        if !kind.person { attract(id: serial) }
         return serial
+    }
+
+    @discardableResult public mutating func drop(
+        _ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero, handOff: Bool = true, feeling: Double = 0,
+        reserving saved: Actor? = nil
+    )
+        -> Int?
+    {
+        guard kind != .bridge, !paths.isEmpty else { return nil }
+        let point = CGPoint(x: p.x.bounded(0, size.width), y: p.y.bounded(0, size.height))
+        let recipient = handOff ? recipient(for: kind, near: point) : nil
+        if kind == .rope, let recipient, anchor(above: actors[recipient]) == nil { return nil }
+        guard let id = spawn(kind, at: point, reserving: saved) else { return nil }
+        let i = actors.count - 1
+        if kind.person {
+            actors[i].personality.feel(feeling, newborn: true)
+            actors[i].afterPlay = feeling != 0
+        }
+        if let recipient { attach(i, to: recipient) } else { actors[i].launch(throwSpeed(velocity)) }
+        return id
+    }
+
+    public func preview(_ kind: Kind, feeling: Double, reserving saved: Actor? = nil) -> Actor {
+        var actor = Actor(id: serial + 1, kind: kind, pace: 0, position: .zero)
+        actor.personality.slot = freeSlot(for: kind, reserving: saved)
+        actor.personality.feel(feeling, newborn: true)
+        actor.action = feeling > 0.2 ? .dangling : feeling < -0.2 ? .sleep : .idle
+        return actor
+    }
+
+    public func shadow(below p: CGPoint, for kind: Kind = .red) -> CGPoint? {
+        var point = floors.landing(from: p, to: CGPoint(x: p.x, y: size.height))?.point
+        if kind.person || kind.loose {
+            for board in actors
+            where board.kind == .seesaw && board.settled && abs(p.x - board.position.x) <= Play.arm {
+                let top = board.seat(p.x - board.position.x)
+                if top.y >= p.y && top.y < (point?.y ?? .infinity) { point = top }
+            }
+        }
+        return point
+    }
+    func throwSpeed(_ v: CGPoint) -> CGPoint {
+        CGPoint(x: v.x.bounded(-460, 460), y: v.y.bounded(-610, 500))
     }
 
     @discardableResult public mutating func addBridge(from: CGPoint, to: CGPoint) -> Int? {
@@ -189,7 +311,7 @@ public struct Simulation: Codable, Sendable {
     public mutating func moveTeam(from old: Simulation) {
         guard !paths.isEmpty else { return }
         let team = old.actors.filter(\.kind.person)
-        actors.removeAll()
+        actors.removeAll(); lost = nil; groupReturn = nil
         serial = old.serial
         for (i, member) in team.enumerated() {
             let path = i % paths.count
@@ -198,6 +320,7 @@ public struct Simulation: Codable, Sendable {
             var walker = Actor(
                 id: member.id, kind: member.kind, pace: member.pace,
                 position: r.at(r.left + r.width * fraction), floor: path)
+            walker.personality = member.personality
             if i == 0 {
                 let direction = fraction < 0.5 || random() < 0.5 ? -1.0 : 1.0
                 walker.goal = r.at(walker.position.x + direction * (40 + 60 * random()))
@@ -209,22 +332,35 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func edit(_ lines: [Ridge]) {
         guard !lines.isEmpty else { return }
-        release()
+        cancelTouch(); signal = nil
+        let retained = paths.map { lines.firstIndex(of: $0) }
+        for id in actors.filter({ $0.span != nil }).map(\.id) { remove(id) }
         paths = lines
-        actors.removeAll { $0.kind == .bridge }
         for i in actors.indices {
-            let ground = paths.nearest(actors[i].position)!
-            actors[i].land(ground)
+            if let f = actors[i].floor {
+                if let kept = retained[f] { actors[i].floor = kept } else { detach(i) }
+            } else if let peril = actors[i].peril {
+                if let remapped = peril.remapping(retained) {
+                    actors[i].peril = remapped
+                } else {
+                    detach(i)
+                }
+            }
         }
         spreadOut(on: paths)
     }
 
     public func hit(at p: CGPoint, radius: Double) -> Int? {
         var distance = Double.infinity, found: Int?
-        for a in actors where a.carriedBy == nil {
+        for a in actors where a.visible && a.carriedBy == nil {
             let d = a.span.map { $0.at(p.x).distance(to: p) } ?? a.center.distance(to: p)
-            let priority = d + (a.kind.person ? 0 : 6)
-            if d <= max(radius, a.kind.height * 0.53), priority <= distance {
+            let distanceToGear =
+                a.kind == .rope && a.floor != nil
+                ? a.distanceToRope(p)
+                : a.kind == .seesaw
+                    ? a.seat((p.x - a.position.x).bounded(-Play.arm, Play.arm)).distance(to: p) : d
+            let priority = distanceToGear + (a.kind.person ? 0 : 6)
+            if distanceToGear <= max(radius, a.kind.height * 0.53), priority <= distance {
                 found = a.id; distance = priority
             }
         }
@@ -233,66 +369,87 @@ public struct Simulation: Codable, Sendable {
 
     @discardableResult public mutating func remove(_ id: Int) -> Actor? {
         guard let index = actors.firstIndex(where: { $0.id == id }) else { return nil }
-        if held.first == id, let pickup {
-            actors[index] = pickup
-            held.removeFirst()
-            release()
-        } else if held.contains(id) {
-            release()
+        let original = held.first == id ? pickup : nil
+        if held.contains(id) {
+            if original != nil { held.removeFirst() }
+            finishTouch(velocity: .zero, feeling: nil)
         }
-        let removed = actors.remove(at: index)
-        let floor = paths.count + actors.prefix(index).compactMap(\.span).count
+        disconnect(id)
+        let removed = actors[index]
+        liftBridge(at: index)
+        actors.remove(at: index)
+        return original ?? removed
+    }
+
+    // Bridge decks follow the photo paths, in actor order. Removing a deck
+    // releases its riders and renumbers every later deck exactly once.
+    private func deckIndex(at index: Int) -> Int {
+        paths.count + actors.prefix(index).compactMap(\.span).count
+    }
+
+    private mutating func liftBridge(at index: Int) {
+        guard actors[index].span != nil else { return }
+        let deck = deckIndex(at: index)
+        actors[index].span = nil
+        for i in actors.indices {
+            guard let floor = actors[i].floor, floor >= deck else { continue }
+            if floor == deck { detach(i) } else { actors[i].floor = floor - 1 }
+        }
+    }
+
+    mutating func disconnect(_ id: Int, keepingSnack: Bool = false) {
         for i in actors.indices {
             if actors[i].target == id { actors[i].target = nil; actors[i].wait = 0 }
-            if actors[i].carriedBy == id { actors[i].launch(.zero) }
-            if removed.span != nil, let f = actors[i].floor, f >= floor {
-                if f == floor { detach(i) } else { actors[i].floor = f - 1 }
+            if (!keepingSnack && actors[i].carriedBy == id) || actors[i].support == id
+                || actors[i].tether == id
+            {
+                actors[i].launch(.zero)
             }
         }
-        return removed
     }
 
     private mutating func detach(_ i: Int) {
-        if actors[i].kind.person || actors[i].kind.loose {
-            actors[i].launch(.zero)
-        } else if let support = paths.nearest(actors[i].position) {
-            actors[i].land(support)
-        }
+        disconnect(actors[i].id)
+        actors[i].launch(.zero)
     }
 
     @discardableResult public mutating func restore(_ actor: Actor) -> Bool {
         guard canAdd(actor.kind), !actors.contains(where: { $0.id == actor.id }) else { return false }
         var copy = actor
-        if copy.span == nil { copy.land(floors.nearest(actor.position)!) }
+        if copy.kind.person,
+            let duplicate = actors.firstIndex(where: {
+                $0.kind == copy.kind && $0.personality.slot == copy.personality.slot
+            })
+        {
+            actors[duplicate].personality.slot = freeSlot(for: copy.kind)
+        }
+        if copy.span == nil {
+            copy.land(floors.nearest(actor.position)!)
+            if copy.kind == .rope { copy.length = ropeLength(at: copy.position) }
+            if copy.kind == .balloon { copy.launch(.zero) }
+        }
         actors.append(copy)
         return true
     }
 
-    public mutating func call(to point: CGPoint, all: Bool = false) {
-        guard let foot = floors.nearest(point) else { return }
-        for i in actors.indices where actors[i].kind.person && !held.contains(actors[i].id) {
-            if all {
-                actors[i].land(
-                    Ground(
-                        index: foot.index, point: floors[foot.index].at(foot.point.x + (random() - 0.5) * 160)
-                    ))
-            }
-            actors[i].goal = foot.point; actors[i].target = nil; actors[i].wait = 0; actors[i].effect = 0.36
-        }
-        if all { spreadOut(on: floors) }
-    }
-
-    mutating func attract(id: Int) {
-        for i in actors.indices where actors[i].kind.person {
-            actors[i].target = id; actors[i].goal = nil; actors[i].wait = 0
-        }
-    }
-
     public mutating func tap(_ id: Int) {
         guard let i = actors.firstIndex(where: { $0.id == id }) else { return }
+        guard actors[i].visible else { return }
         pendingImpact = true
+        if actors[i].kind == .balloon { _ = remove(id); return }
+        if actors[i].support != nil || actors.contains(where: { $0.tether == id }) {
+            dismount(i); return
+        }
+        if actors[i].peril != nil {
+            actors[i].launch(CGPoint(x: actors[i].facing * 55, y: -100))
+            actors[i].cooldown = 0.6
+            return
+        }
         let dice = random()
-        if actors[i].kind.person {
+        if actors[i].kind.person && actors[i].floor == nil {
+            actors[i].velocity.x += actors[i].facing * 72
+            actors[i].angle += 0.42
+        } else if actors[i].kind.person {
             if dice < 0.55 {
                 actors[i].launch(CGPoint(x: actors[i].facing * (dice * 160 + 20), y: -240 - dice * 200))
             } else {
@@ -309,82 +466,99 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func grab(_ id: Int) {
         guard let a = actors.first(where: { $0.id == id }) else { return }
-        held = [id]; pickup = a; dragSpeed = .zero
-        if a.kind.person {
-            let nearby = actors.filter {
-                $0.kind.person && $0.id != id && $0.position.distance(to: a.position) < 105
-            }
-            .sorted { $0.position.distance(to: a.position) < $1.position.distance(to: a.position) }
-            held.append(contentsOf: nearby.prefix(2).map(\.id))
+        guard a.visible, held.isEmpty else { return }
+        held = [id]; pickup = a
+        disconnect(id, keepingSnack: a.kind == .green)
+    }
+
+    public mutating func drag(to p: CGPoint, feeling: Double = 0, paused: Bool = false) {
+        guard let i = actors.firstIndex(where: { $0.id == grabbed }) else { return }
+        let point = Terrain.confined(p, in: size)
+        if hand.grip == nil {
+            liftBridge(at: i)
+            suspend(i)
+            actors[i].position = point
+        }
+        if !actors[i].kind.person || paused { actors[i].position = point }
+        hand.grip = point
+        if actors[i].kind.person, let pickup {
+            actors[i].personality.mood = feeling == 0 ? pickup.personality.mood : feeling
         }
     }
 
-    public mutating func drag(to p: CGPoint, velocity: CGPoint) {
-        if held.count > 1 && abs(dragSpeed.x - velocity.x) > 850 && dragSpeed.x * velocity.x < 0 {
-            for i in actors.indices
-            where held.dropFirst().contains(actors[i].id)
-                || actors[i].kind == .rice && actors[i].position.distance(to: p) < 130
-            {
-                actors[i].launch(CGPoint(x: dragSpeed.x * 0.32, y: -220))
-            }
-            held = Array(held.prefix(1))
-            pendingImpact = true
+    public mutating func cancelTouch() {
+        if let pickup, let i = actors.firstIndex(where: { $0.id == grabbed }) {
+            actors[i].personality = pickup.personality
         }
-        dragSpeed = velocity
-        var anchor = Terrain.confined(p, in: size)
-        for (level, id) in held.enumerated() {
-            guard let i = actors.firstIndex(where: { $0.id == id }) else { continue }
-            let sway = level == 0 ? 0 : (actors[i].position.x - anchor.x).bounded(-38, 38) * 0.66
-            if level > 0 { anchor = Terrain.confined(anchor.offset(sway, 55 - abs(sway) * 0.36), in: size) }
-            actors[i].launch(.zero)
-            actors[i].action = .dangling
-            actors[i].position = anchor
-            actors[i].angle = level == 0 ? velocity.x.bounded(-450, 450) / 1300 : -sway / 52
-        }
+        finishTouch(velocity: .zero, feeling: nil)
     }
 
-    public mutating func release(velocity: CGPoint = .zero) {
+    @discardableResult public mutating func release(velocity: CGPoint = .zero, feeling: Double = 0) -> Bool {
+        finishTouch(velocity: velocity, feeling: feeling)
+    }
+
+    @discardableResult private mutating func finishTouch(velocity: CGPoint, feeling: Double?) -> Bool {
+        let cancelled = feeling == nil
         obstacle = nil
-        defer { held = []; pickup = nil; dragSpeed = .zero }
+        defer { held = []; pickup = nil; hand = Hand() }
+        endContact(cancelled ? .zero : velocity)
         for i in actors.indices where held.contains(actors[i].id) {
             let a = actors[i]
-            if let span = a.span {
-                if let start = paths.nearest(a.position.offset(-span.width / 2, 0)),
-                    let end = paths.nearest(a.position.offset(span.width / 2, 0)),
-                    let new = Terrain.bridge(start.point, end.point, height: size.height)
-                {
-                    actors[i].span = new
-                    let index = paths.count + actors.prefix(i).compactMap(\.span).count
-                    for j in actors.indices where actors[j].floor == index { detach(j) }
+            if let span = pickup?.span {
+                guard a.span == nil else { continue }
+                let index = deckIndex(at: i)
+                for j in actors.indices {
+                    if let floor = actors[j].floor, floor >= index { actors[j].floor = floor + 1 }
                 }
-                let current = actors[i].span!
+                let start = paths.nearest(a.position.offset(-span.width / 2, 0))!
+                let end = paths.nearest(a.position.offset(span.width / 2, 0))!
+                let current = Terrain.bridge(start.point, end.point, height: size.height) ?? span
+                actors[i].span = current
                 actors[i].position = current.at((current.left + current.right) / 2)
                 actors[i].action = .idle; actors[i].angle = 0
-            } else if a.kind.person || a.kind.loose {
-                let foot = floors.nearest(a.position)!
-                if a.position.y > foot.point.y && velocity.y >= -60 {
-                    actors[i].land(foot)
+            } else if a.kind.person {
+                let direct = a.id == grabbed
+                if direct, let feeling {
+                    actors[i].personality.feel(feeling)
+                    actors[i].afterPlay = true
+                }
+                let speed =
+                    direct && velocity != .zero
+                    ? CGPoint(
+                        x: velocity.x * 0.68 + a.velocity.x * 0.32, y: velocity.y * 0.68 + a.velocity.y * 0.32
+                    ) : a.velocity
+                actors[i].launch(cancelled ? .zero : throwSpeed(speed))
+                actors[i].turn = cancelled ? 0 : a.turn
+            } else if let target = recipient(for: a.kind, near: a.position) {
+                if a.kind == .rope && anchor(above: actors[target]) == nil {
+                    if let pickup { actors[i] = pickup } else { actors[i].launch(.zero) }
+                    return false
                 } else {
-                    actors[i].launch(
-                        CGPoint(x: velocity.x.bounded(-460, 460), y: velocity.y.bounded(-610, 500)))
+                    attach(i, to: target)
                 }
             } else {
-                actors[i].land(floors.nearest(a.position)!)
-                attract(id: a.id)
+                actors[i].launch(throwSpeed(velocity))
             }
         }
+        return true
     }
 }
 
 extension Actor {
+    mutating func clearConnections() {
+        support = nil; tether = nil; peril = nil; rideTime = 0; turn = 0
+        landingImpact = 0; length = 0; onFinger = false; reaching = false; peeking = false
+    }
     mutating func land(_ foot: Ground, continuing: Bool = false) {
+        clearConnections()
         position = foot.point; floor = foot.index; velocity = .zero; angle = 0; action = .idle
         carriedBy = nil; wait = 0
-        if !continuing { goal = nil; target = nil }
+        if !continuing { goal = nil; target = nil; responding = false }
     }
     mutating func launch(_ speed: CGPoint, continuing: Bool = false) {
+        clearConnections()
         velocity = speed; floor = nil; action = .air; carriedBy = nil; wait = 0
-        if !continuing { goal = nil; target = nil }
+        if !continuing { goal = nil; target = nil; responding = false }
         effect = 0.32
     }
 }

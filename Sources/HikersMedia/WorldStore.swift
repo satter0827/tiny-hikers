@@ -55,6 +55,12 @@ public struct WorldStore: Sendable {
     var manifest: URL { directory.appendingPathComponent("world.json") }
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
+    private struct NumberedSave: Decodable {
+        let game: NumberedLayout
+        let id: UUID
+        let original: URL?
+    }
+
     public func read() throws -> World {
         let trace = Trace.current
         trace?.record(.restoreStarted)
@@ -62,7 +68,15 @@ public struct WorldStore: Sendable {
         do {
             let data = try Data(contentsOf: manifest)
             stage = .manifestDecode
-            let state = try JSONDecoder().decode(World.State.self, from: data)
+            let decoder = JSONDecoder()
+            let state: World.State
+            do {
+                state = try decoder.decode(World.State.self, from: data)
+            } catch {
+                let saved = try decoder.decode(NumberedSave.self, from: data)
+                state = World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
+                trace?.record(.layoutConverted)
+            }
             stage = .validation
             let game = state.game
             guard game.isRestorable else { throw MediaError.photo }
@@ -115,7 +129,7 @@ public struct WorldStore: Sendable {
                 try (data as Data).write(to: url, options: .atomic)
             }
             var state = world.state
-            state.game.release()
+            state.game.cancelTouch()
             stage = .manifestWrite
             try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
             do { try removePhotos(except: url) } catch {
