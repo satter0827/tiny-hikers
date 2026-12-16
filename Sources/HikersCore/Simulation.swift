@@ -148,6 +148,16 @@ public struct Simulation: Codable, Sendable {
         }
     }
 
+    init(layout: NumberedLayout) {
+        size = layout.size
+        paths = layout.paths
+        seed = layout.seed
+        serial = layout.serial
+        tick = layout.tick
+        impact = layout.impact
+        pendingImpact = layout.pendingImpact
+    }
+
     public init(paths: [Ridge], aspect: Double, seed: UInt64 = .random(in: 1...UInt64.max)) {
         let top = paths.lazy.flatMap(\.points).map { Double($0.y) }.min() ?? Terrain.headroom
         let scale = Terrain.headroom / top.bounded(Terrain.minimumTop, Terrain.headroom)

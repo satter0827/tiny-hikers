@@ -55,8 +55,22 @@ public struct WorldStore: Sendable {
     var manifest: URL { directory.appendingPathComponent("world.json") }
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
+    private struct NumberedSave: Decodable {
+        let game: NumberedLayout
+        let id: UUID
+        let original: URL?
+    }
+
     public func read() throws -> World {
-        let state = try JSONDecoder().decode(World.State.self, from: Data(contentsOf: manifest))
+        let data = try Data(contentsOf: manifest)
+        let decoder = JSONDecoder()
+        let state: World.State
+        do {
+            state = try decoder.decode(World.State.self, from: data)
+        } catch {
+            let saved = try decoder.decode(NumberedSave.self, from: data)
+            state = World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
+        }
         let game = state.game
         guard game.isRestorable else { throw MediaError.photo }
         guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
