@@ -1,5 +1,5 @@
 import Foundation
-import HikersCore
+@testable import HikersCore
 import HikersMedia
 import HikersRendering
 @testable import HikersUI
@@ -219,8 +219,15 @@ import Testing
     studio.game.drag(to: CGPoint(x: 155, y: 225))
     #expect(studio.game.actors.filter { $0.action == .dangling }.count == 1)
     studio.game.release(velocity: CGPoint(x: 60, y: 200))
-    for i in 0...240 { studio.advance(now: Double(i) / 60) }
-    #expect(studio.game.actors.allSatisfy { $0.position.y <= edge.points[0].y })
+    // The delay and route home vary. Wait for this hiker to land, not just to cross the edge.
+    for i in 0...Play.deadline {
+        studio.advance(now: Double(i) / Double(Simulation.frequency))
+        if studio.game.actors.contains(where: { $0.id == yellow.id && $0.floor == 0 }) { break }
+    }
+    let returned = try #require(studio.game.actors.first { $0.id == yellow.id })
+    #expect(returned.floor == 0 && returned.lastReturn != nil)
+    #expect(returned.position == edge.at(returned.position.x))
+    #expect(returned.personality == yellow.personality)
     studio.place(.tent); studio.putAway(yellow.id); studio.edit(); studio.capture()
     #expect(studio.draft == nil && !studio.reviewing)
     #expect(studio.game.actors.count == 3)
