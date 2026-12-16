@@ -1,3 +1,4 @@
 "CFBundleDisplayName" = "Photokotoko";
 "CFBundleName" = "Photokotoko";
+"NSLocationWhenInUseUsageDescription" = "Use your approximate location to match the sky to local sunrise and sunset.";
 "NSPhotoLibraryAddUsageDescription" = "Save photos and videos of your hikers at play. Your original photo stays unchanged.";

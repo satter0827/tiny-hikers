@@ -1,4 +1,6 @@
 "app.name" = "フォトコトコ";
+"sky.local" = "現在地の空に合わせる";
+"sky.fallback" = "現在地を取得できないため、地域の代表地点の空を表示しています。";
 "photo.open" = "写真を選んで遊ぶ";
 "photo.choose" = "写真を選ぶ";
 "photo.change" = "写真を替える";

@@ -22,6 +22,7 @@ import XCTest
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments += ["-volatile-world", "-AppleLanguages", "(\(language))"]
+        app.launchEnvironment["TEST_SKY_DATE"] = "2026-04-10T03:00:00Z"
         if large {
             app.launchArguments += [
                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
@@ -54,6 +55,14 @@ import XCTest
         XCTAssertEqual(app.buttons["Cat"].label, "ねこ山")
         XCTAssertEqual(app.buttons["Flan"].label, "プリン島")
         XCTAssertEqual(app.buttons["Dogs"].label, "わんこ公園")
+        let sky = app.switches["local-sky"]
+        XCTAssertTrue(sky.waitForExistence(timeout: 5))
+        XCTAssertEqual(sky.label, "現在地の空に合わせる")
+        if sky.value as? String == "1" { sky.tap() }
+        sky.tap()
+        XCTAssertTrue(app.staticTexts["現在地を取得できないため、地域の代表地点の空を表示しています。"].waitForExistence(timeout: 5))
+        sky.tap()
+        XCTAssertEqual(sky.value as? String, "0")
         capture("sample-menu")
         tap("Dogs", in: app)
         tap("back", in: app)

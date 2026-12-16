@@ -6,6 +6,10 @@ Pick up one of the hikers walking along the white frame. Hold them just above a 
 
 Tap the white border or the space outside the frame to call a hiker over. Tap inside the frame to choose a photo.
 
+The sky changes from sunrise to sunset. Tap near a seasonal decoration by the white frame to call a hiker and see the decoration move. On photos and sample playgrounds, the scenery stays outside the picture. It never appears in saved photos or videos.
+
+The sky follows a reference city in your time zone. Turn on “Match the sky to my location” in the menu to use your approximate location. You can play without sharing your location. Japanese seasons and celebrations follow the same calendar wherever you are.
+
 ## Try a Playground
 
 Open the menu in the upper right and pick a playground.

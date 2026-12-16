@@ -1,4 +1,6 @@
 "app.name" = "Photokotoko";
+"sky.local" = "현재 위치에 맞춰 하늘 표시";
+"sky.fallback" = "현재 위치를 확인할 수 없어 시간대의 대표 도시를 기준으로 하늘을 표시해요.";
 "photo.open" = "사진으로 놀기";
 "photo.choose" = "사진 선택";
 "photo.change" = "사진 바꾸기";

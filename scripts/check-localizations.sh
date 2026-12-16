@@ -2,6 +2,10 @@
 set -eu
 
 resources=$1
+plist="$resources/Info.plist"
+if [ ! -f "$plist" ]; then plist="$resources/../Info.plist"; fi
+test "$(plutil -extract NSLocationDefaultAccuracyReduced raw "$plist")" = true
+test -n "$(plutil -extract NSLocationWhenInUseUsageDescription raw "$plist")"
 ui="$resources/TinyHikers_HikersUI.bundle"
 if [ -d "$ui/Contents/Resources" ]; then ui="$ui/Contents/Resources"; fi
 for source in App/*.lproj; do
@@ -14,5 +18,6 @@ for source in App/*.lproj; do
   fi
   plutil -lint "$info" "$strings" "${strings}dict"
   test -n "$(plutil -extract NSPhotoLibraryAddUsageDescription raw "$info")"
+  test -n "$(plutil -extract NSLocationWhenInUseUsageDescription raw "$info")"
   test "$(plutil -extract CFBundleDisplayName raw "$info")" = "$(plutil -extract CFBundleDisplayName raw "$source/InfoPlist.strings")"
 done

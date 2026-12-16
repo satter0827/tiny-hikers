@@ -1,4 +1,6 @@
 "app.name" = "Photokotoko";
+"sky.local" = "Match the sky to my location";
+"sky.fallback" = "Location unavailable. The sky follows the default city for your time zone.";
 "photo.open" = "Choose a Photo";
 "photo.choose" = "Choose Photo";
 "photo.change" = "Change Photo";

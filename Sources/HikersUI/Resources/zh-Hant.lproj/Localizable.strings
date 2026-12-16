@@ -1,4 +1,6 @@
 "app.name" = "Photokotoko";
+"sky.local" = "依照目前位置顯示天空";
+"sky.fallback" = "無法取得目前位置，暫時顯示所在時區代表城市的天空。";
 "photo.open" = "選張照片來玩";
 "photo.choose" = "選擇照片";
 "photo.change" = "更換照片";
