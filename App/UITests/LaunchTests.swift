@@ -58,11 +58,15 @@ import XCTest
         let sky = app.switches["local-sky"]
         XCTAssertTrue(sky.waitForExistence(timeout: 5))
         XCTAssertEqual(sky.label, "現在地の空に合わせる")
-        if sky.value as? String == "1" { sky.tap() }
-        sky.tap()
+        // SwiftUI can expose the label and switch as a row with a separate switch inside.
+        let control = sky.switches.firstMatch
+        let toggle = control.exists ? control : sky
+        if toggle.value as? String == "1" { toggle.tap() }
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
         XCTAssertTrue(app.staticTexts["現在地を取得できないため、地域の代表地点の空を表示しています。"].waitForExistence(timeout: 5))
-        sky.tap()
-        XCTAssertEqual(sky.value as? String, "0")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
         capture("sample-menu")
         tap("Dogs", in: app)
         tap("back", in: app)
