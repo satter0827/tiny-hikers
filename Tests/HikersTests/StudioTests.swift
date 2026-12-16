@@ -36,7 +36,7 @@ import Testing
     for kind in [Output.video, .photo] {
         let item = try Delivery(kind)
         try Data([1]).write(to: item.url)
-        #expect(item.url.lastPathComponent == (kind == .photo ? "フォトコトコ.jpg" : "フォトコトコ.mp4"))
+        #expect(item.url.lastPathComponent == playText("app.name") + "." + kind.suffix)
         item.discard()
         #expect(!FileManager.default.fileExists(atPath: item.url.path))
     }
@@ -113,6 +113,8 @@ import Testing
     studio.place(.yellow)
     let team = studio.game.actors.filter(\.kind.person)
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     studio.edit()
@@ -127,8 +129,41 @@ import Testing
     #expect(studio.game.paths.last?.left == 50)
     for a in studio.game.actors { studio.putAway(a.id) }
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     #expect(studio.deleted == nil)
+}
+
+@Test func drawingHintsFollowTheCurrentTool() {
+    var draft = Draft(
+        image: Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, replacing: false)
+    #expect(draft.instruction == .draw)
+    draft.stroke = [.zero]
+    draft.finish()
+    #expect(draft.instruction == .extend)
+    draft.erase = true
+    #expect(draft.instruction == .erase)
+    draft.stroke = [.zero]
+    draft.finish()
+    #expect(draft.instruction == .aim)
+    draft.erase = false
+    #expect(!draft.invalid)
+}
+
+@MainActor @Test func namesDistinguishHatsAndExplainTrayActions() throws {
+    let studio = Studio()
+    studio.choose(.cat)
+    for actor in studio.game.actors { studio.putAway(actor.id) }
+    for _ in 0..<Simulation.peopleLimit { studio.place(.red) }
+    let text = try localized("ja")
+    let names = studio.game.actors.map { text.name($0, in: studio.game.actors) }
+    #expect(Set(names).count == Simulation.peopleLimit)
+    #expect(names.allSatisfy { $0.contains("赤ぼうし") })
+    #expect(text.addLabel(.yellow) == "友だちが大好きな黄ぼうしを追加")
+    #expect(text.addLabel(.green) == "食いしんぼうの緑ぼうしを追加")
+    #expect(text.addLabel(.bridge) == "つり橋をかける")
+    #expect(text.addLabel(.rice) == "おにぎりを置く")
 }
 
 @MainActor @Test func buildingAndUndo() {
@@ -139,6 +174,7 @@ import Testing
     let p = studio.game.paths[0].at(110)
     studio.place(.bridge, at: p); studio.bridgePoint(p)
     #expect(studio.anchor != nil)
+    #expect(studio.feedback == .bridge(.tooShort))
     studio.bridgePoint(studio.game.paths[1].at(305))
     #expect(studio.anchor == nil)
     let id = studio.game.actors.last!.id
@@ -280,6 +316,8 @@ import Testing
     studio.draft = nil
     #expect(try store.read().state.id == mine.state.id)
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     #expect(try store.read().state.id == studio.world.state.id)
@@ -288,6 +326,8 @@ import Testing
     studio.importPhoto(Artwork.background(.flan), original: nil, paths: [])
     studio.draft?.paths = Backdrop.flan.paths
     studio.commit()
+    #expect(studio.awaitingReplacement && !studio.movingPeople)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     try studio.reset()
     #expect(studio.onFrame && Studio(store: store).onFrame)
@@ -308,6 +348,6 @@ import Testing
     #expect(try Data(contentsOf: manifest) == invalid)
     let blocked = Studio(store: WorldStore(directory: manifest))
     blocked.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
-    #expect(blocked.onFrame && blocked.feedback == Studio.saveError)
+    #expect(blocked.onFrame && blocked.feedback == .saveError)
     #expect(try Data(contentsOf: manifest) == invalid)
 }

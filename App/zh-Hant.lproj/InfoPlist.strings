@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Photokotoko";
+"CFBundleName" = "Photokotoko";
+"NSPhotoLibraryAddUsageDescription" = "將登山客玩耍的畫面儲存為照片或影片。原始照片不會變更。";

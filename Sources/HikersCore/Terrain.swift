@@ -108,14 +108,6 @@ extension Array where Element == Ridge {
 public enum Backdrop: String, Codable, Sendable, CaseIterable {
     case cat = "Cat", flan = "Flan", dogs = "Dogs"
 
-    public var title: String {
-        switch self {
-        case .cat: "ねこ";
-        case .flan: "プリン";
-        case .dogs: "犬の公園"
-        }
-    }
-
     // Coordinates measured on the bundled photographs, independent of the viewport.
     public var paths: [Ridge] {
         let lines: [[(Double, Double)]]
@@ -158,11 +150,23 @@ public enum Terrain {
     public static func confined(_ p: CGPoint, in size: CGSize) -> CGPoint {
         CGPoint(x: p.x.bounded(26, size.width - 26), y: p.y.bounded(headroom, size.height - 10))
     }
+    public enum BridgeIssue: Equatable, Sendable {
+        case tooShort, tooSteep
+    }
+
+    public static func bridgeIssue(_ a: CGPoint, _ b: CGPoint) -> BridgeIssue? {
+        let minimumSpan = 48.0, maximumSlope = 0.85
+        let dx = abs(b.x - a.x)
+        if dx < minimumSpan { return .tooShort }
+        if abs(b.y - a.y) >= dx * maximumSlope { return .tooSteep }
+        return nil
+    }
+
     public static func bridge(_ a: CGPoint, _ b: CGPoint, height: Double = .infinity, load: Double = 0)
         -> Ridge?
     {
+        guard bridgeIssue(a, b) == nil else { return nil }
         let dx = abs(b.x - a.x)
-        guard dx >= 48, abs(b.y - a.y) < dx * 0.85 else { return nil }
         let sag = min(min(24, dx * 0.12) + load, max(0, height - 10 - max(a.y, b.y)))
         return Ridge(
             (0...20).map { i in
