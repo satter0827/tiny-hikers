@@ -10,6 +10,10 @@
 "photo.move" = "Your hikers will move to the new photo. The old paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.moveHome" = "The hikers from your own photo will move to the new one. Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.empty" = "Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
+"recovery.clear" = "Delete Saved Game";
+"recovery.confirm" = "Delete the saved game that couldn’t be opened?";
+"recovery.details" = "You won’t be able to return to this playground. Your original photo and saved photos and videos will stay intact.";
+"recovery.error" = "Couldn’t delete the saved game. Try again.";
 "reset" = "Reset Playground";
 "reset.confirm" = "Clear this playground and return to the white frame?";
 "reset.clear" = "Clear Playground";

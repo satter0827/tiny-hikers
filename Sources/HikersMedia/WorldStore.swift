@@ -15,6 +15,13 @@ public struct World: Sendable {
         public var game: Simulation
         public let id: UUID
         public let original: URL?
+        fileprivate var pendingRemoval: Set<UUID>?
+
+        init(game: Simulation, id: UUID = UUID(), original: URL? = nil) {
+            self.game = game
+            self.id = id
+            self.original = original
+        }
     }
     public var state: State
     public let background: Background
@@ -26,17 +33,17 @@ public struct World: Sendable {
     }
 
     public init() {
-        state = State(game: .onFrame(), id: UUID(), original: nil)
+        state = State(game: .onFrame())
         background = .frame
     }
 
     public init(sample: Backdrop) {
-        state = State(game: Simulation(sample: sample), id: UUID(), original: nil)
+        state = State(game: Simulation(sample: sample))
         background = .sample(Artwork.background(sample))
     }
 
     public init(image: CGImage, original: URL?, game: Simulation) {
-        self.init(state: State(game: game, id: UUID(), original: original), image: image)
+        self.init(state: State(game: game, original: original), image: image)
     }
 
     init(state: State, image: CGImage) {
@@ -53,6 +60,9 @@ public struct WorldStore: Sendable {
         directory: URL.applicationSupportDirectory.appending(
             path: "com.satter0827.TinyHikers/World", directoryHint: .isDirectory))
     var manifest: URL { directory.appendingPathComponent("world.json") }
+    package var hasManifest: Bool {
+        (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
     private struct NumberedSave: Decodable {
@@ -61,41 +71,57 @@ public struct WorldStore: Sendable {
         let original: URL?
     }
 
-    public func read() throws -> World {
+    private func savedState() throws -> World.State {
         let data = try Data(contentsOf: manifest)
         let decoder = JSONDecoder()
-        let state: World.State
         do {
-            state = try decoder.decode(World.State.self, from: data)
+            return try decoder.decode(World.State.self, from: data)
         } catch {
             let saved = try decoder.decode(NumberedSave.self, from: data)
-            state = World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
+            return World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
         }
-        let game = state.game
-        guard game.isRestorable else { throw MediaError.photo }
+    }
+
+    public func read() throws -> World {
+        let state = try savedState()
         guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { throw MediaError.photo }
+        try validate(state.game, image: image)
+        return World(state: state, image: image)
+    }
+
+    private func validate(_ game: Simulation, image: CGImage) throws {
         let shortSide = min(game.size.width, game.size.height)
-        guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
+        guard game.isRestorable, (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
             Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
                 == game.size
         else {
             throw MediaError.photo
         }
-        return World(state: state, image: image)
     }
 
     public func write(_ world: World) throws {
         guard case .photo(let image) = world.background else { return }
+        var state = world.state
+        state.game.cancelTouch()
+        try validate(state.game, image: image)
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var location = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try location.setResourceValues(values)
-        let url = file(world.state.id)
-        if !manager.fileExists(atPath: url.path) {
+        let url = file(state.id)
+        // Keep ownership of earlier copies across a failed deletion or an interrupted cleanup.
+        let previous = try? savedState()
+        var retired = previous?.pendingRemoval ?? []
+        if let previous { retired.insert(previous.id) }
+        retired = retired.filter { $0 != state.id && manager.fileExists(atPath: file($0).path) }
+        state.pendingRemoval = retired.isEmpty ? nil : retired
+        let encoded = try JSONEncoder().encode(state)
+        let creating = !manager.fileExists(atPath: url.path)
+        if creating {
             let data = NSMutableData()
             guard
                 let target = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
@@ -104,28 +130,33 @@ public struct WorldStore: Sendable {
             guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
             try (data as Data).write(to: url, options: .atomic)
         }
-        var state = world.state
-        state.game.cancelTouch()
-        try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
-        // The new photo is committed. Retry any failed cleanup at the next checkpoint.
-        try? removePhotos(except: url)
+        do {
+            try encoded.write(to: manifest, options: .atomic)
+        } catch {
+            if creating { try? manager.removeItem(at: url) }
+            throw error
+        }
+        for id in retired { try? removePhoto(id) }
     }
 
     public func clear() throws {
         let manager = FileManager.default
-        guard manager.fileExists(atPath: directory.path) else { return }
-        if manager.fileExists(atPath: manifest.path) { try manager.removeItem(at: manifest) }
-        try removePhotos(except: nil)
+        guard manager.fileExists(atPath: manifest.path) else { return }
+        guard hasManifest else { throw MediaError.photo }
+        // An unreadable manifest identifies no photo we can safely remove.
+        if let state = try? savedState() {
+            for id in state.pendingRemoval ?? [] where id != state.id { try removePhoto(id) }
+            try removePhoto(state.id)
+        }
+        try manager.removeItem(at: manifest)
     }
 
-    private func removePhotos(except url: URL?) throws {
-        let manager = FileManager.default
-        for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        where entry.pathExtension == "png"
-            && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
-            && entry.lastPathComponent != url?.lastPathComponent
-        {
-            try manager.removeItem(at: entry)
+    private func removePhoto(_ id: UUID) throws {
+        let url = file(id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw MediaError.photo
         }
+        try FileManager.default.removeItem(at: url)
     }
 }

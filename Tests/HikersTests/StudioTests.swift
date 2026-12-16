@@ -240,6 +240,18 @@ import Testing
     #expect(!studio.frozen)
 }
 
+@Test(arguments: [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)])
+func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
+    let field = Field.opening(in: area, insets: .init())
+    let frame = field.printRect
+    let photo = field.photoRect
+    #expect(frame.contains(photo))
+    #expect(photo.contains(CGPoint(x: frame.midX, y: frame.midY)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.minY + 1)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.maxY - 1)))
+    #expect(photo.minX > frame.minX && photo.maxX < frame.maxX)
+}
+
 @MainActor @Test func openingSupportsPlayWithoutAPhoto() throws {
     let studio = Studio()
     #expect(studio.onFrame)
@@ -277,6 +289,52 @@ import Testing
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     studio.capture()
     #expect(studio.clip.count == 1)
+}
+
+@MainActor @Test func aDragOnlyAffectsThePlaygroundWhereItStarted() throws {
+    let studio = Studio()
+    let id = try #require(studio.game.actors.first?.id)
+    studio.game.grab(id)
+    studio.game.drag(to: CGPoint(x: 180, y: 390))
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+    studio.game.grab(id)
+    studio.choose(.flan)
+    let sample = studio.game.actors
+    #expect(sample.contains { $0.id == id })
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.actors == sample)
+    studio.game.grab(id)
+    studio.interrupt()
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 3)
+    studio.game.grab(id)
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 2)
+    studio.goBack()
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+}
+
+@MainActor @Test func undoBelongsToThePlaygroundThatRemovedTheItem() throws {
+    let studio = Studio()
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+    studio.place(.tent)
+    let tent = try #require(studio.game.actors.last)
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    #expect(studio.deleted == nil)
+    studio.choose(.cat)
+    studio.putAway(try #require(studio.game.actors.first).id)
+    studio.goBack()
+    #expect(studio.deleted == tent)
+    studio.undo()
+    #expect(studio.game.actors.contains { $0.id == tent.id && $0.kind == .tent })
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
+    #expect(!studio.sampling && studio.deleted == nil)
 }
 
 @MainActor @Test func samplesNeverReplaceThePersonalSession() throws {
@@ -343,11 +401,21 @@ import Testing
     let invalid = Data([0, 1, 2])
     try invalid.write(to: manifest)
     let studio = Studio(store: store)
-    #expect(studio.onFrame)
+    #expect(studio.onFrame && studio.canReset)
     studio.choose(.flan); try studio.checkpoint()
+    #expect(!studio.canReset)
     #expect(try Data(contentsOf: manifest) == invalid)
     let blocked = Studio(store: WorldStore(directory: manifest))
     blocked.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
     #expect(blocked.onFrame && blocked.feedback == .saveError)
     #expect(try Data(contentsOf: manifest) == invalid)
+    let unknown = directory.appending(path: UUID().uuidString + ".png")
+    try invalid.write(to: unknown)
+    studio.goBack()
+    #expect(studio.canReset)
+    try studio.reset()
+    #expect(!studio.canReset)
+    #expect(!FileManager.default.fileExists(atPath: manifest.path))
+    #expect(try Data(contentsOf: unknown) == invalid)
+    #expect(Studio(store: store).onFrame)
 }

@@ -155,13 +155,18 @@ public struct HikersView: View {
                 playText(
                     !studio.movingPeople ? "photo.empty" : studio.sampling ? "photo.moveHome" : "photo.move"))
         }
-        .confirmationDialog(playText("reset.confirm"), isPresented: $reset, titleVisibility: .visible) {
-            Button(playText("reset.clear"), role: .destructive) {
-                do { try studio.reset() } catch { message = playText("error.reset") }
+        .confirmationDialog(
+            playText(studio.onFrame ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
+            titleVisibility: .visible
+        ) {
+            Button(playText(studio.onFrame ? "recovery.clear" : "reset.clear"), role: .destructive) {
+                do { try studio.reset() } catch {
+                    message = playText(studio.onFrame ? "recovery.error" : "error.reset")
+                }
             }.accessibilityIdentifier("confirm-reset")
             Button(playText("cancel"), role: .cancel) {}
         } message: {
-            Text(playText("reset.details"))
+            Text(playText(studio.onFrame ? "recovery.details" : "reset.details"))
         }
         .onDisappear {
             studio.interrupt(); checkpoint(); cancelTask(); shared = nil; sound.stop()
@@ -373,7 +378,9 @@ public struct HikersView: View {
     }
 
     private func panel(_ field: Field, area: CGSize) -> some View {
-        ZStack {
+        let canReset = studio.canReset
+        let height: Double = studio.onFrame ? (canReset ? 296 : 240) : 560
+        return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
                 VStack(spacing: 4) {
@@ -434,17 +441,19 @@ public struct HikersView: View {
                                     maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
-                        if !studio.sampling {
-                            option(playText("reset"), "arrow.counterclockwise") { reset = true }
-                                .accessibilityIdentifier("reset")
-                        }
+                    }
+                    if canReset {
+                        option(
+                            playText(studio.onFrame ? "recovery.clear" : "reset"), "arrow.counterclockwise"
+                        ) { reset = true }
+                        .accessibilityIdentifier("reset")
                     }
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             .frame(
                 width: min(area.width - 30, 430),
                 height: min(
-                    typeSize.isAccessibilitySize ? area.height : studio.onFrame ? 240 : 560, area.height - 90)
+                    typeSize.isAccessibilitySize ? area.height : height, area.height - 90)
             )
             .background(ink, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityAddTraits(.isModal)

@@ -4,6 +4,8 @@
 
 Pick up one of the hikers walking along the white frame. Hold them just above a friend and watch for a pair of hands reaching up. Can you get three hikers to hang together? Swing them gently, then quickly change direction. Who lets go first?
 
+Tap the white border or the space outside the frame to call a hiker over. Tap inside the frame to choose a photo.
+
 ## Try a Playground
 
 Open the menu in the upper right and pick a playground.
@@ -15,6 +17,8 @@ Open the menu in the upper right and pick a playground.
 | Pup Park | Lift the rope bridge while someone is crossing. What happens if you hang a rope underneath first? |
 
 Choose **Back** to return to your previous playground. Hikers and toys you add while trying a playground stay there.
+
+If you put a hiker or toy away just before trying a playground, you can still choose **Undo** when you get back.
 
 ## Draw paths on your photo
 
@@ -78,3 +82,5 @@ In VoiceOver, use **Photo Playground** actions to find hikers by their hats, tap
 Your photo and layout are saved on your device. Even if you quit while trying a sample, you’ll return to your own photo next time. If you haven’t picked a photo yet, you’ll return to the white frame.
 
 While playing on your own photo, choose **Reset Playground** from the menu, then **Clear Playground**. This returns you to the white frame and clears the in-app photo, layout and replay. Your original photo, saved photos and videos, and sound setting stay intact.
+
+If your playground won’t open, choose **Delete Saved Game** from the menu on the white frame. Once you confirm, you can’t return to that playground. Your original photo and saved photos and videos stay intact.
