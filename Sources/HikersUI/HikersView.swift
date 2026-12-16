@@ -522,28 +522,28 @@ public struct HikersView: View {
                                 .contentShape(Rectangle())
                                 .opacity(studio.game.canAdd(kind) ? 1 : 0.45)
                                 .gesture(
-                                    DragGesture(minimumDistance: 0, coordinateSpace: .named("field"))
+                                    DragGesture(minimumDistance: 6, coordinateSpace: .named("field"))
                                         .onChanged { v in
                                             motion.sample(
                                                 v.location, at: v.time.timeIntervalSinceReferenceDate)
-                                            if v.startLocation.distance(to: v.location) > 6 {
-                                                floating = kind; location = v.location
-                                            }
+                                            floating = kind
+                                            location = v.location
                                         }.onEnded { v in
                                             defer { floating = nil; motion = TouchTrace() }
-                                            if floating == nil {
-                                                add(kind, at: nil, field: field)
-                                            } else if field.visible.contains(v.location)
-                                                && field.rect.contains(v.location)
-                                            {
-                                                motion.sample(
-                                                    v.location, at: v.time.timeIntervalSinceReferenceDate)
-                                                let speed = motion.velocity(scale: field.scale)
-                                                add(
-                                                    kind, at: field.point(v.location), field: field,
-                                                    velocity: speed, feeling: motion.feeling)
-                                            }
+                                            guard field.visible.contains(v.location),
+                                                field.rect.contains(v.location)
+                                            else { return }
+                                            motion.sample(
+                                                v.location, at: v.time.timeIntervalSinceReferenceDate)
+                                            add(
+                                                kind, at: field.point(v.location), field: field,
+                                                velocity: motion.velocity(scale: field.scale),
+                                                feeling: motion.feeling)
                                         }
+                                        .exclusively(
+                                            before: TapGesture().onEnded {
+                                                add(kind, at: nil, field: field)
+                                            })
                                 )
                                 .accessibilityElement(children: .ignore).accessibilityLabel(
                                     playText.addLabel(kind)
