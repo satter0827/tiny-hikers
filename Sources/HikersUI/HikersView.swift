@@ -18,6 +18,7 @@ public struct HikersView: View {
     @ViewState private var loading = false
     @ViewState private var exporting = false
     @ViewState private var saving = false
+    @ViewState private var choosingShare = false
     @ViewState private var shared: Delivery?
     @ViewState private var message: String?
     @ViewState private var inspect = false
@@ -85,8 +86,11 @@ public struct HikersView: View {
         .onChange(of: studio.revision) { syncSound() }
         .onChange(of: studio.playback.playing) { syncSound() }
         .onChange(of: audible) { syncSound() }
-        .onChange(of: phase, initial: true) {
-            studio.setActive(phase == .active, now: now)
+        .onChange(
+            of: phase == .active && !choosingShare && !exporting && !saving && shared == nil, initial: true
+        ) {
+            _, active in
+            studio.setActive(active, now: now)
         }
         .onChange(of: selection) {
             guard let item = selection else { return }
@@ -232,16 +236,17 @@ public struct HikersView: View {
                     Text("記念写真を保存").actionArea()
                 }
                 .accessibilityIdentifier("photo")
-                Menu {
-                    Button("動画を共有") { export(.video, share: true) }
-                    Button("記念写真を共有") { export(.photo, share: true) }
+                Button {
+                    choosingShare = true
                 } label: {
                     Label("共有", systemImage: "square.and.arrow.up").actionArea()
                 }
-                #if os(macOS)
-                    .menuStyle(.borderlessButton)
-                #endif
                 .fixedSize().accessibilityIdentifier("share")
+                .confirmationDialog("共有する作品", isPresented: $choosingShare, titleVisibility: .visible) {
+                    Button("動画を共有") { export(.video, share: true) }
+                    Button("記念写真を共有") { export(.photo, share: true) }
+                    Button("取り消す", role: .cancel) {}
+                }
             }
             .font(.subheadline.bold()).minimumScaleFactor(0.8)
         }

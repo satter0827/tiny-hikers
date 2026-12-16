@@ -26,6 +26,18 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["photo"].exists)
         XCTAssertTrue(app.buttons["photos"].exists)
         verifyDrawRetryAndReplay(in: app)
+        app.buttons["share"].tap()
+        XCTAssertTrue(app.buttons["記念写真を共有"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["動画を共有"].isHittable)
+        let cancel = app.buttons["取り消す"]
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            // A popover omits the cancel action. Tap outside it to dismiss.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        XCTAssertTrue(app.buttons["記念写真を共有"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["edit"].isHittable)
     }
 
     @MainActor private func verifyDrawRetryAndReplay(in app: XCUIApplication) {
