@@ -67,6 +67,20 @@ import XCTest
         tap("Flan", in: app)
         capture("pudding")
         tap("menu", in: app)
+        tap("一時停止", in: app)
+        tap("tools", in: app)
+        let ball = app.buttons["add-ball"]
+        XCTAssertTrue(ball.waitForExistence(timeout: 5))
+        let launch = app.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.55))
+        ball.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.15, thenDragTo: launch)
+        let stage = app.descendants(matching: .any)["stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 5))
+        XCTAssertEqual(stage.value as? String, "隊員3人、道具2個")
+        capture("seesaw-drop")
+        tap("tools", in: app)
+        tap("再開", in: app)
+        tap("menu", in: app)
         tap("Dogs", in: app)
         tap("tools", in: app)
         capture("playground")

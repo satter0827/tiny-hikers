@@ -54,7 +54,7 @@ extension Simulation {
         for id in gone {
             if let item = remove(id) { lost = LostGear(kind: item.kind, tick: tick) }
         }
-        for (kind, p) in recovered { drop(kind, at: p) }
+        for (kind, p) in recovered { drop(kind, at: p, handOff: false) }
         spreadOut(on: ground, maxShift: 2)
         for i in actors.indices {
             if actors[i].kind == .balloon && actors[i].action != .dangling { moveBalloon(i) }

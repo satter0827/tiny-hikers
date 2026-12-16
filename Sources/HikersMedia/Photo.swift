@@ -72,9 +72,9 @@ public struct Photo: Sendable {
         let primary = subjects?.paths(aspect: aspect) ?? []
         let size = Terrain.size(aspect: aspect)
         let ratio = min(1, 256.0 / Double(max(image.width, image.height)))
-        let w = Int(Double(image.width) * ratio)
-        let h = Int(Double(image.height) * ratio)
-        guard min(w, h) >= 24,
+        let w = max(16, Int(Double(image.width) * ratio))
+        let h = max(16, Int(Double(image.height) * ratio))
+        guard
             let context = CGContext(
                 data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
                 space: CGColorSpaceCreateDeviceRGB(),
@@ -113,7 +113,8 @@ public struct Photo: Sendable {
             for y in 2..<(h - 2) {
                 let i = y * w + x
                 let difference = contrast(i - 2 * w, i + w)
-                if difference >= 26 { detail += 1 }
+                // An isolated step has local contrast even when the image is short.
+                if contrast(i - w, i) >= 26 { detail += 1 }
                 guard difference >= 55, y - previous >= 4, contrast(i - 2 * w, i) >= 45 else { continue }
                 let v = Double(y) * dy
                 guard v >= 40, v <= size.height - 10 else { continue }

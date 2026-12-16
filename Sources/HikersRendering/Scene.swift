@@ -38,7 +38,7 @@ public struct SceneRenderer: Sendable {
         c.interpolationQuality = .none
         c.setShouldAntialias(false)
         // The bridge deck follows the very same curve as a walker's boots.
-        for a in frame.actors where a.span != nil {
+        for a in frame.actors where a.kind == .bridge {
             if let span = a.span { bridge(span, in: c) }
             if a.action == .dangling { draw(a, tick: frame.tick, in: c, quiet: reduceMotion) }
         }

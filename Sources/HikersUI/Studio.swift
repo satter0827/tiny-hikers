@@ -10,7 +10,8 @@ struct Camera: Equatable {
     var offset = CGSize.zero
     var full = false
 
-    func fitted(to size: CGSize, in area: CGSize, path: Ridge?) -> Camera {
+    func fitted(to size: CGSize, in area: CGSize, path: Ridge?, placing: Bool = false) -> Camera {
+        if placing && self == Camera() { return Camera(full: true) }
         guard !full, zoom == 1, offset == .zero, let path, area.width > 0, area.height > 0 else {
             return self
         }
@@ -180,14 +181,19 @@ struct Draft {
             return
         }
         let view = viewport ?? CGRect(origin: .zero, size: game.size)
-        let r = game.paths.first { $0.right >= view.minX && $0.left <= view.maxX } ?? game.paths[0]
         let step = Double(game.actors.count % 7 + 1) / 8
-        let start = max(view.minX, r.left), end = min(view.maxX, r.right)
-        let x = start < end ? start + step * (end - start) : view.midX
-        let y =
-            kind == .balloon
-            ? min(view.maxY - 12, r.at(x).y - 18) : max(0, min(view.minY + kind.height, r.at(x).y - 8))
-        if game.drop(kind, at: point ?? CGPoint(x: x, y: y), velocity: velocity) == nil && kind == .rope {
+        // A tray tap aims inside the current crop. A direct drag keeps its own position.
+        let foot = game.floors.lazy.compactMap { path -> CGPoint? in
+            let start = max(view.minX, path.left), end = min(view.maxX, path.right)
+            guard start < end else { return nil }
+            let candidate = path.at(start + step * (end - start))
+            return view.contains(candidate) ? candidate : path.points.first(where: view.contains)
+        }.first
+        let top = view.minY + min(kind.height, view.height / 2)
+        let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
+        let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
+        let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
+        if game.drop(kind, at: entry, velocity: velocity, handOff: point != nil) == nil && kind == .rope {
             ropeHint = UUID()
         }
     }

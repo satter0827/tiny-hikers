@@ -137,9 +137,9 @@ public struct HikersView: View {
         let bar: Double = short ? 54 : 74
         let bottom = area.height - bar - safe
         let inspect = studio.reviewing || studio.draft != nil
-        // Keep the whole photo clear of controls in overview, editor and capture.
-        // Leave the default portrait samples edge to edge.
-        let inset = inspect || studio.camera.full || studio.world.state.sample == nil || short
+        // Include the lowest platform while aiming from the tray. Preserve manual zoom.
+        let placing = tray != nil || building
+        let inset = inspect || placing || studio.camera.full || studio.world.state.sample == nil || short
         let side = inset ? max(insets.leading, insets.trailing) : 0
         let topEdge = inspect ? insets.top : inset ? max(10, insets.top) + 48 : 0
         let trayWidth = min(540, area.width - 2 * max(6, side))
@@ -151,11 +151,13 @@ public struct HikersView: View {
         let camera =
             inspect
             ? Camera(full: true)
-            : studio.camera.fitted(to: studio.size, in: viewport, path: studio.game.paths.first)
+            : studio.camera.fitted(
+                to: studio.size, in: viewport, path: studio.game.paths.first, placing: placing)
         let rect = camera.rect(studio.size, in: viewport).offsetBy(dx: side, dy: topEdge)
         let bin = CGRect(x: area.width / 2 - 77, y: bottom + 5, width: 154, height: bar - 10)
         let visible = CGRect(
-            x: side, y: topEdge, width: viewport.width, height: max(1, bottom - trayHeight - topEdge))
+            x: side, y: topEdge, width: viewport.width,
+            height: max(1, min(bottomEdge, bottom - trayHeight) - topEdge))
         let field = Field(rect: rect, size: studio.size, bin: bin, visible: visible, camera: camera)
         return ZStack {
             if rect.width + 1 < area.width || rect.height + 1 < area.height {

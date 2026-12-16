@@ -15,8 +15,12 @@ public enum Play {
 }
 
 extension Actor {
+    func gripDistance(to p: CGPoint) -> Double {
+        ((p.x - position.x) * sin(angle) + (p.y - position.y) * cos(angle)).bounded(0, length)
+    }
+
     public func distanceToRope(_ p: CGPoint) -> Double {
-        let along = ((p.x - position.x) * sin(angle) + (p.y - position.y) * cos(angle)).bounded(0, length)
+        let along = gripDistance(to: p)
         return position.offset(sin(angle) * along, cos(angle) * along).distance(to: p)
     }
 }
@@ -62,7 +66,7 @@ extension Simulation {
 
     private mutating func takeRope(_ i: Int, _ k: Int) {
         let rope = actors[k]
-        let reach = (actors[i].center.y - rope.position.y).bounded(0, rope.length)
+        let reach = rope.gripDistance(to: actors[i].center)
         let speed = actors[i].velocity.x
         actors[i].launch(.zero)
         actors[i].support = rope.id
@@ -138,7 +142,8 @@ extension Simulation {
                 actors[i].length = max(0, actors[i].length - Play.climbingSpeed * Self.dt)
             }
             let d = actors[i].length
-            actors[i].position = gear.position.offset(sin(gear.angle) * d, cos(gear.angle) * d + min(d, 36))
+            actors[i].position = gear.position.offset(
+                sin(gear.angle) * d, cos(gear.angle) * d + min(d, actors[i].kind.height / 2))
             actors[i].angle = -gear.angle
             if d == 0, let floor = gear.floor {
                 actors[i].land(Ground(index: floor, point: gear.position))

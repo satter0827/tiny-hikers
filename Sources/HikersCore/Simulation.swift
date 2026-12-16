@@ -211,12 +211,14 @@ public struct Simulation: Codable, Sendable {
         return serial
     }
 
-    @discardableResult public mutating func drop(_ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero)
+    @discardableResult public mutating func drop(
+        _ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero, handOff: Bool = true
+    )
         -> Int?
     {
         guard kind != .bridge, !paths.isEmpty else { return nil }
         let point = CGPoint(x: p.x.bounded(0, size.width), y: p.y.bounded(0, size.height))
-        let recipient = recipient(for: kind, near: point)
+        let recipient = handOff ? recipient(for: kind, near: point) : nil
         if kind == .rope, let recipient, anchor(above: actors[recipient]) == nil { return nil }
         guard let id = spawn(kind, at: point) else { return nil }
         let i = actors.count - 1
@@ -309,22 +311,34 @@ public struct Simulation: Codable, Sendable {
 
     @discardableResult public mutating func remove(_ id: Int) -> Actor? {
         guard let index = actors.firstIndex(where: { $0.id == id }) else { return nil }
-        if held.first == id, let pickup {
-            actors[index] = pickup
+        let original = held.first == id ? pickup : nil
+        if original != nil {
             held.removeFirst()
             release()
         } else if held.contains(id) {
             release()
         }
         disconnect(id)
-        let removed = actors.remove(at: index)
-        let floor = paths.count + actors.prefix(index).compactMap(\.span).count
+        let removed = actors[index]
+        liftBridge(at: index)
+        actors.remove(at: index)
+        return original ?? removed
+    }
+
+    // Bridge decks follow the photo paths, in actor order. Removing a deck
+    // releases its riders and renumbers every later deck exactly once.
+    private func deckIndex(at index: Int) -> Int {
+        paths.count + actors.prefix(index).compactMap(\.span).count
+    }
+
+    private mutating func liftBridge(at index: Int) {
+        guard actors[index].span != nil else { return }
+        let deck = deckIndex(at: index)
+        actors[index].span = nil
         for i in actors.indices {
-            if removed.span != nil, let f = actors[i].floor, f >= floor {
-                if f == floor { detach(i) } else { actors[i].floor = f - 1 }
-            }
+            guard let floor = actors[i].floor, floor >= deck else { continue }
+            if floor == deck { detach(i) } else { actors[i].floor = floor - 1 }
         }
-        return removed
     }
 
     mutating func disconnect(_ id: Int, keepingSnack: Bool = false) {
@@ -441,6 +455,7 @@ public struct Simulation: Codable, Sendable {
             guard let i = actors.firstIndex(where: { $0.id == id }) else { continue }
             let sway = level == 0 ? 0 : (actors[i].position.x - anchor.x).bounded(-38, 38) * 0.66
             if level > 0 { anchor = Terrain.confined(anchor.offset(sway, 55 - abs(sway) * 0.36), in: size) }
+            liftBridge(at: i)
             actors[i].launch(.zero)
             actors[i].grace = 0; actors[i].cooldown = 0
             actors[i].action = .dangling
@@ -454,16 +469,16 @@ public struct Simulation: Codable, Sendable {
         defer { held = []; pickup = nil; dragSpeed = .zero }
         for i in actors.indices where held.contains(actors[i].id) {
             let a = actors[i]
-            if let span = a.span {
-                if let start = paths.nearest(a.position.offset(-span.width / 2, 0)),
-                    let end = paths.nearest(a.position.offset(span.width / 2, 0)),
-                    let new = Terrain.bridge(start.point, end.point, height: size.height)
-                {
-                    actors[i].span = new
-                    let index = paths.count + actors.prefix(i).compactMap(\.span).count
-                    for j in actors.indices where actors[j].floor == index { detach(j) }
+            if let span = pickup?.span {
+                guard a.span == nil else { continue }
+                let index = deckIndex(at: i)
+                for j in actors.indices {
+                    if let floor = actors[j].floor, floor >= index { actors[j].floor = floor + 1 }
                 }
-                let current = actors[i].span!
+                let start = paths.nearest(a.position.offset(-span.width / 2, 0))!
+                let end = paths.nearest(a.position.offset(span.width / 2, 0))!
+                let current = Terrain.bridge(start.point, end.point, height: size.height) ?? span
+                actors[i].span = current
                 actors[i].position = current.at((current.left + current.right) / 2)
                 actors[i].action = .idle; actors[i].angle = 0
             } else if let target = recipient(for: a.kind, near: a.position) {
