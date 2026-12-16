@@ -48,6 +48,26 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 
 `ruby scripts/check_docs.rb FR-003` を実行すると、要件の状態と要件表、設計、検証条件の位置が表示されます。
 
+### 不具合を調べる
+
+| 対象 | コマンド |
+|---|---|
+| Macでリアルタイムに読む | `make logs` |
+| Macの最近の履歴 | `make diagnose` |
+| 起動中のシミュレータ | `make diagnose-simulator` |
+| 接続した開発用iPhone | `DEVICE_ID=識別子 make diagnose-device` |
+| 単体テストとシミュレータのUI検査 | `make diagnose-test` |
+
+コマンドはGitの対象外である `local/diagnostics/` にJSONと時系列のテキストを保存します。
+複数のシミュレータが起動中なら `SIMULATOR_ID=識別子` を指定します。UI検査は `-volatile-world` で見本だけを使い、履歴も分けます。取得するときは `UITEST=1` を付けます。
+実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
+
+1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。
+2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
+3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの整数値です。見本の `seed` は64ビット整数のまま扱います。
+4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
+5. 処理が遅い場合はInstrumentsのSignpostsでRestore、Checkpoint、Photo analysis、Terrain、Encodeの区間を比較します。クラッシュは配布時のアーカイブを使ってXcode Organizerで該当箇所を確認します。
+
 ### 変更を提出する
 
 作業ブランチで対象の設計と検証条件を一緒に更新します。要件の状態を変更するときは、状態名をリンクにして、

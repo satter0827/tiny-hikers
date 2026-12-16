@@ -99,7 +99,7 @@ struct Stage: View {
                 .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
                 .accessibilityActions {
                     ForEach(studio.game.actors) { actor in
-                        Button("\(actor.kind.name)\(actor.id)をタップ") { studio.game.tap(actor.id) }
+                        Button("\(actor.kind.name)\(actor.id)をタップ") { studio.tap(actor.id) }
                     }
                 }
         }
@@ -161,7 +161,7 @@ struct Stage: View {
         }
         guard let start else { return }
         if let id = selected {
-            if !dragStarted && start.distance(to: location) >= 5 { studio.game.grab(id); dragStarted = true }
+            if !dragStarted && start.distance(to: location) >= 5 { studio.grab(id); dragStarted = true }
             if dragStarted {
                 overBox = location.y >= field.bottom
                 studio.game.drag(
@@ -184,18 +184,18 @@ struct Stage: View {
                 if location.y >= field.bottom {
                     studio.putAway(selected)
                 } else {
-                    studio.game.release(
+                    studio.release(
                         velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
                 }
             } else {
-                studio.game.tap(selected)
+                studio.tap(selected)
             }
         } else if let start, start.distance(to: location) < 7 {
-            studio.game.call(to: p)
+            studio.call(to: p)
         }
     }
     private func cancel() {
-        studio.game.release(); studio.draft?.stroke = []
+        studio.release(interrupted: true); studio.draft?.stroke = []
         cameraStart = nil; start = nil; selected = nil; dragStarted = false; overBox = false
     }
 }

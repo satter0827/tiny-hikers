@@ -47,12 +47,12 @@
     AB5000000000000000000004 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000020, AB5000000000000000000021); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
     AB5000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000022, AB5000000000000000000023); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
     AB5000000000000000000009 = { isa = XCConfigurationList; buildConfigurations = (AB5000000000000000000024, AB5000000000000000000025); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-    AB5000000000000000000005 = { isa = PBXGroup; children = (AB5000000000000000000026, AB5000000000000000000027, AB5000000000000000000028, AB5000000000000000000033, AB5000000000000000000006); sourceTree = "<group>"; };
+    AB5000000000000000000005 = { isa = PBXGroup; children = (AB5000000000000000000026, AB5000000000000000000027, AB5000000000000000000028, AB5000000000000000000033, AB5000000000000000000035, AB5000000000000000000006); sourceTree = "<group>"; };
     AB5000000000000000000006 = { isa = PBXGroup; children = (AB5000000000000000000014, AB5000000000000000000019); name = Products; sourceTree = "<group>"; };
     AB5000000000000000000007 = { isa = XCLocalSwiftPackageReference; relativePath = ".."; };
     AB5000000000000000000010 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000029); runOnlyForDeploymentPostprocessing = 0; };
     AB5000000000000000000011 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000030); runOnlyForDeploymentPostprocessing = 0; };
-    AB5000000000000000000012 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000034); runOnlyForDeploymentPostprocessing = 0; };
+    AB5000000000000000000012 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000034, AB5000000000000000000036); runOnlyForDeploymentPostprocessing = 0; };
     AB5000000000000000000013 = { isa = XCSwiftPackageProductDependency; package = AB5000000000000000000007; productName = HikersUI; };
     AB5000000000000000000014 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TinyHikers.app; sourceTree = BUILT_PRODUCTS_DIR; };
     AB5000000000000000000015 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB5000000000000000000031); runOnlyForDeploymentPostprocessing = 0; };
@@ -69,6 +69,8 @@
     AB5000000000000000000032 = { isa = PBXContainerItemProxy; containerPortal = AB5000000000000000000001; proxyType = 1; remoteGlobalIDString = AB5000000000000000000002; remoteInfo = TinyHikers; };
     AB5000000000000000000033 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
     AB5000000000000000000034 = { isa = PBXBuildFile; fileRef = AB5000000000000000000033; };
+    AB5000000000000000000035 = { isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+    AB5000000000000000000036 = { isa = PBXBuildFile; fileRef = AB5000000000000000000035; };
     AB5000000000000000000020 = {
       isa = XCBuildConfiguration;
       buildSettings = {
@@ -96,6 +98,7 @@
         TARGETED_DEVICE_FAMILY = 1;
         SWIFT_VERSION = 6.0;
         GENERATE_INFOPLIST_FILE = YES;
+        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
         SWIFT_COMPILATION_MODE = wholemodule;
         VALIDATE_PRODUCT = YES;
       };

@@ -4,6 +4,7 @@ import HikersMedia
 import HikersRendering
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 typealias ViewState<Value> = SwiftUI.State<Value>
 
@@ -19,8 +20,13 @@ public struct HikersView: View {
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
     ).autoconnect()
     private static let temporary = ProcessInfo.processInfo.arguments.contains("-volatile-world")
-    @ViewState private var studio = Studio(
-        Self.temporary ? World(sample: .cat) : ((try? WorldStore.local.read()) ?? World(sample: .cat)))
+    private static let diagnostics = Diagnostics(
+        directory: URL.applicationSupportDirectory.appending(
+            path: temporary
+                ? "com.satter0827.TinyHikers/UITestDiagnostics" : "com.satter0827.TinyHikers/Diagnostics",
+            directoryHint: .isDirectory))
+    @ViewState private var showingDiagnostics = false
+    @ViewState private var studio = Studio.start(Self.diagnostics, store: Self.temporary ? nil : .local)
     @ViewState private var sound = Sound()
     @ViewState private var tray: Int?
     @ViewState private var floating: Kind?
@@ -56,24 +62,30 @@ public struct HikersView: View {
         .background(ink.ignoresSafeArea()).preferredColorScheme(.dark)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
         .onReceive(ticker) { _ in
-            guard phase == .active, !busy, !options, !photos, !files, !reset, !choosingShare, message == nil
+            guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
+                !choosingShare, message == nil
             else {
                 return
             }
             if studio.advance(now: now) && audible { sound.play() }
-            if now - lastCheckpoint >= 5 && !studio.frozen && studio.game.grabbed == nil { checkpoint() }
+            if now - lastCheckpoint >= 5 && !studio.frozen && studio.game.grabbed == nil {
+                checkpoint(.timer)
+            }
         }
         .onChange(of: phase) { _, new in
             studio.interrupt()
-            if new != .active { checkpoint(); sound.stop() }
+            if new != .active { checkpoint(.phase); sound.stop() }
+            Trace(Self.diagnostics).record(
+                new == .active ? .active : new == .background ? .background : .inactive,
+                .notice, Evidence(tick: studio.game.tick))
         }
-        .onChange(of: studio.world.state.id) { checkpoint() }
+        .onChange(of: studio.world.state.id) { checkpoint(.world) }
         .onChange(of: studio.game.grabbed) { _, id in
             if id != nil { pulse += 1 }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: pulse)
         .onChange(of: audible) {
-            if !audible { sound.stop() } else { sound.play() }; checkpoint()
+            if !audible { sound.stop() } else { sound.play() }; checkpoint(.sound)
         }
         .onChange(of: selection) {
             guard let item = selection else { return }
@@ -89,7 +101,9 @@ public struct HikersView: View {
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
             case .success(let url): openFile(url)
-            case .failure: message = "写真を開けませんでした。別の写真を選んでください。"
+            case .failure(let error):
+                Trace(Self.diagnostics).record(.photoFailed, .error, reason: .picker, error: error)
+                message = "写真を開けませんでした。別の写真を選んでください。"
             }
         }
         #if os(macOS)
@@ -100,14 +114,19 @@ public struct HikersView: View {
             }
             .overlay(alignment: .bottom) {
                 if let shared {
-                    Sharing(item: shared, finish: endSharing).frame(width: 1, height: 1).id(shared.id)
+                    Sharing(item: shared, finish: endSharing).onDisappear {
+                        shared.trace?.record(.shareDismissed)
+                    }.frame(width: 1, height: 1).id(shared.id)
                 }
             }
         #else
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
-            .sheet(item: $shared) { item in Sharing(item: item, finish: endSharing) }
+            .sheet(item: $shared) { item in
+                Sharing(item: item, finish: endSharing).onDisappear { item.trace?.record(.shareDismissed) }
+            }
         #endif
+        .sheet(isPresented: $showingDiagnostics) { DiagnosticPanel(diagnostics: Self.diagnostics) }
         .alert(
             message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
         ) {
@@ -118,14 +137,21 @@ public struct HikersView: View {
             Button("取り消す", role: .cancel) {}
         }
         .onDisappear {
-            studio.interrupt(); checkpoint(); cancelTask(); shared = nil; sound.stop()
+            studio.interrupt(); checkpoint(.exit); cancelTask(); shared = nil; sound.stop()
+            Trace(Self.diagnostics).record(.disappeared)
         }
     }
 
-    private func checkpoint() {
+    private func checkpoint(_ trigger: Reason) {
         lastCheckpoint = now
         guard !Self.temporary else { return }
-        do { try WorldStore.local.write(studio.world); saveFailed = false } catch {
+        let trace = Trace(Self.diagnostics)
+        trace.record(.checkpoint, .debug, Evidence(tick: studio.game.tick, trigger: trigger))
+        do {
+            try trace.measure("Checkpoint") { try WorldStore.local.write(studio.world) }
+            if saveFailed { trace.record(.saveRecovered, .notice) }
+            saveFailed = false
+        } catch {
             if !saveFailed { message = "遊び場を保存できません。空き容量を確認してください。" }
             saveFailed = true
         }
@@ -209,7 +235,7 @@ public struct HikersView: View {
                 }
             }
             .onChange(of: studio.world.state.id) { dismissTools() }
-            .onChange(of: studio.game.actors.map(\.id)) { checkpoint() }
+            .onChange(of: studio.game.actors.map(\.id)) { checkpoint(.actors) }
             .onChange(of: studio.feedback) {
                 if let feedback = studio.feedback { message = feedback; studio.feedback = nil }
             }
@@ -272,7 +298,7 @@ public struct HikersView: View {
                         studio.paused.toggle()
                     }
                     option("ここに集合", "person.3.fill") {
-                        studio.game.call(
+                        studio.call(
                             to: field.point(CGPoint(x: area.width / 2, y: field.bottom / 2)), all: true)
                     }
                     option("足場を直す", "pencil") {
@@ -297,6 +323,10 @@ public struct HikersView: View {
                                 maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         }
                     }
+                    option("診断情報", "stethoscope") {
+                        studio.interrupt(); showingDiagnostics = true
+                    }
+                    .accessibilityIdentifier("diagnostics")
                     option("最初に戻す", "arrow.counterclockwise") { reset = true }
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
@@ -463,10 +493,12 @@ public struct HikersView: View {
             )
             .font(.subheadline.bold())
             HStack {
-                Button("取り消す") { studio.draft = nil }.accessibilityIdentifier("cancel")
+                Button("取り消す") {
+                    studio.draft = nil; Trace(Self.diagnostics).record(.cancelled, reason: .edit)
+                }.accessibilityIdentifier("cancel")
                 Button(studio.draft?.erase == true ? "描く" : "消す") { studio.draft?.erase.toggle() }
                 Button("決定") {
-                    studio.commit(); checkpoint()
+                    studio.commit(); checkpoint(.edit)
                 }.disabled(studio.draft?.paths.isEmpty != false)
                     .accessibilityIdentifier("commit")
             }.buttonStyle(.bordered).controlSize(.large)
@@ -540,15 +572,30 @@ public struct HikersView: View {
     private func load(original: URL? = nil, _ data: @escaping @Sendable () async throws -> Data) {
         cancelTask()
         loading = true
+        let trace = Trace(Self.diagnostics)
+        let source = original == nil ? Reason.picker : .file
+        trace.record(.photoStarted, .notice, reason: source)
         task = Task {
+            var stage = source
             defer { if !Task.isCancelled { loading = false } }
             do {
                 try Task.checkCancellation()
-                let photo = try await Photo.load(data())
+                let bytes = try await data()
+                stage = .decode
+                let photo = try await trace.measure("Photo analysis") { try await Photo.load(bytes) }
                 try Task.checkCancellation()
-                studio.importPhoto(
-                    photo.image, original: original, paths: photo.subjects?.paths(aspect: photo.aspect) ?? [])
+                trace.measure("Terrain") {
+                    let paths = photo.subjects?.paths(aspect: photo.aspect) ?? []
+                    trace.record(
+                        .terrainReady, .notice, reason: paths.isEmpty ? .manual : .automatic,
+                        Evidence(count: paths.count))
+                    studio.importPhoto(photo.image, original: original, paths: paths)
+                }
             } catch {
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage); return
+                }
+                trace.record(.photoFailed, .error, reason: stage, error: error)
                 if !Task.isCancelled { message = "写真を読み込めませんでした。別の写真を選んでください。" }
             }
         }
@@ -562,32 +609,51 @@ public struct HikersView: View {
         let frame = studio.index
         let effects = audible
         exporting = true
+        let trace = Trace(Self.diagnostics)
+        trace.record(
+            .exportStarted, .notice, reason: kind == .video ? .video : .photo,
+            Evidence(tick: studio.game.tick, count: frames.count, sound: effects, share: share))
         task = Task {
+            var stage = Reason.directory
             defer { if !Task.isCancelled { exporting = false } }
             do {
-                let item = try Delivery(kind)
+                let item = try Delivery(kind, trace: trace)
                 var handedOff = false
                 defer { if !handedOff { item.discard() } }
-                try await Export(renderer, frames: frames).write(
-                    kind, to: item.url, sound: effects, frame: frame)
+                stage = .render
+                try await trace.measure("Encode") {
+                    try await Export(renderer, frames: frames).write(
+                        kind, to: item.url, sound: effects, frame: frame)
+                }
                 try Task.checkCancellation()
                 if share {
+                    trace.record(.sharePresented, reason: .share)
                     shared = item
                     handedOff = true
                 } else {
                     // Once the system owns the save, it controls cancellation.
+                    stage = .save
                     saving = true
                     exporting = false
                     defer { saving = false }
                     if try await item.save(protecting: studio.world.state.original) {
+                        trace.record(.delivered, .notice, reason: .save)
                         message = kind == .video ? "動画を保存しました。" : "写真を保存しました。"
+                    } else {
+                        trace.record(.cancelled, reason: .save)
                     }
                 }
             } catch is Delivery.OriginalFile {
+                trace.record(.rejected, .notice, reason: .original)
                 message = "元の写真は上書きできません。別の名前か保存先を選んでください。"
             } catch MediaError.permission {
+                trace.record(.rejected, .notice, reason: .permission)
                 message = "写真を追加できません。設定で写真への追加を許可してください。"
             } catch {
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage); return
+                }
+                if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
                 if !Task.isCancelled { message = "書き出せませんでした。空き容量と保存先を確認して、もう一度お試しください。" }
             }
         }
@@ -596,5 +662,78 @@ public struct HikersView: View {
     private func endSharing(_ item: Delivery, _ failed: Bool) {
         guard item.finishSharing(current: &shared) else { return }
         if failed { message = "共有できませんでした。共有先を選び直してください。" }
+    }
+}
+
+private struct DiagnosticReport: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { $0.data }
+            .suggestedFileName("Photokotoko-diagnostics.json")
+    }
+}
+
+private struct DiagnosticPanel: View {
+    let diagnostics: Diagnostics
+    @Environment(\.dismiss) private var dismiss
+    @State private var report: DiagnosticReport?
+    @State private var confirming = false
+    @State private var failure = false
+    @State private var deleted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("診断情報").font(.title2.bold())
+                Spacer()
+                Button("閉じる") { dismiss() }.accessibilityIdentifier("closeDiagnostics")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("不具合の調査用に、今回と前回の起動時の記録を端末内に最大7日間保管します。")
+                    Text("アプリとOSの版、端末の種類、時刻、操作や処理の結果を含みます。写真やファイル名は含みません。")
+                    Text("共有先には下の記録が渡ります。公開の場への投稿はお控えください。")
+                    if let report {
+                        Text("共有する内容（JSON）").font(.headline)
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            let lines = String(decoding: report.data, as: UTF8.self).split(separator: "\n")
+                            ForEach(lines.indices, id: \.self) { i in
+                                Text(verbatim: String(lines[i])).font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if deleted {
+                        Text("端末内の診断履歴を削除しました。").accessibilityIdentifier("diagnosticsDeleted")
+                    } else {
+                        ProgressView()
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let report {
+                ShareLink(item: report, preview: SharePreview("フォトコトコの診断情報")) {
+                    Label("診断情報を共有", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
+                Button("診断情報を削除", role: .destructive) { confirming = true }
+                    .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
+                    .confirmationDialog(
+                        "端末内の診断履歴を削除しますか？", isPresented: $confirming, titleVisibility: .visible
+                    ) {
+                        Button("削除する", role: .destructive) {
+                            Task {
+                                do {
+                                    try await diagnostics.clear()
+                                    deleted = true; self.report = nil
+                                } catch { failure = true }
+                            }
+                        }
+                        Button("取り消す", role: .cancel) {}
+                    }
+            }
+        }.padding(20)
+            #if os(macOS)
+                .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
+            #endif
+            .task { report = DiagnosticReport(data: await diagnostics.snapshot()) }
+            .alert("診断情報を削除できませんでした。", isPresented: $failure) { Button("閉じる") {} }
     }
 }

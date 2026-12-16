@@ -43,54 +43,86 @@ public struct WorldStore: Sendable {
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
     public func read() throws -> World {
-        let state = try JSONDecoder().decode(World.State.self, from: Data(contentsOf: manifest))
-        let game = state.game
-        guard game.isRestorable else { throw MediaError.photo }
-        let image: CGImage
-        if let sample = state.sample {
-            image = Artwork.background(sample)
-        } else {
-            guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
-                let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
-            else { throw MediaError.photo }
-            image = decoded
+        let trace = Trace.current
+        trace?.record(.restoreStarted)
+        var stage = Reason.manifestRead
+        do {
+            let data = try Data(contentsOf: manifest)
+            stage = .manifestDecode
+            let state = try JSONDecoder().decode(World.State.self, from: data)
+            stage = .validation
+            let game = state.game
+            guard game.isRestorable else { throw MediaError.photo }
+            let image: CGImage
+            if let sample = state.sample {
+                image = Artwork.background(sample)
+            } else {
+                stage = .imageRead
+                guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
+                    let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                else { throw MediaError.photo }
+                image = decoded
+            }
+            stage = .dimensions
+            let shortSide = min(game.size.width, game.size.height)
+            guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
+                Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
+                    == game.size
+            else {
+                throw MediaError.photo
+            }
+            trace?.record(.restored, .notice, Evidence(tick: game.tick, count: game.paths.count))
+            return World(state: state, image: image)
+        } catch {
+            if stage == .manifestRead && (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                trace?.record(.restoreMissing, reason: stage)
+            } else {
+                trace?.record(.restoreFailed, .error, reason: stage, error: error)
+            }
+            throw error
         }
-        let shortSide = min(game.size.width, game.size.height)
-        guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
-            Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
-                == game.size
-        else {
-            throw MediaError.photo
-        }
-        return World(state: state, image: image)
     }
 
     public func write(_ world: World) throws {
-        let manager = FileManager.default
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        var location = directory
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try location.setResourceValues(values)
-        let url = file(world.state.id)
-        if world.state.sample == nil && !manager.fileExists(atPath: url.path) {
-            let data = NSMutableData()
-            guard
-                let target = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
-            else { throw MediaError.encode }
-            CGImageDestinationAddImage(target, world.image, nil)
-            guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
-            try (data as Data).write(to: url, options: .atomic)
-        }
-        var state = world.state
-        state.game.release()
-        try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
-        for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        where entry.pathExtension == "png"
-            && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
-            && entry.lastPathComponent != url.lastPathComponent
-        {
-            try manager.removeItem(at: entry)
+        var stage = Reason.directory
+        do {
+            let manager = FileManager.default
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            var location = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            stage = .backup
+            try location.setResourceValues(values)
+            let url = file(world.state.id)
+            if world.state.sample == nil && !manager.fileExists(atPath: url.path) {
+                stage = .imageEncode
+                let data = NSMutableData()
+                guard
+                    let target = CGImageDestinationCreateWithData(
+                        data, UTType.png.identifier as CFString, 1, nil)
+                else { throw MediaError.encode }
+                CGImageDestinationAddImage(target, world.image, nil)
+                guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
+                stage = .imageWrite
+                try (data as Data).write(to: url, options: .atomic)
+            }
+            var state = world.state
+            state.game.release()
+            stage = .manifestWrite
+            try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
+            stage = .cleanup
+            for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where entry.pathExtension == "png"
+                && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
+                && entry.lastPathComponent != url.lastPathComponent
+            {
+                try manager.removeItem(at: entry)
+            }
+            Trace.current?.record(.saved, Evidence(tick: state.game.tick))
+        } catch {
+            Trace.current?.record(
+                .saveFailed, .error, reason: stage, error: error, Evidence(tick: world.state.game.tick))
+            throw error
         }
     }
 }

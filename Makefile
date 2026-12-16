@@ -1,6 +1,6 @@
 SWIFT_FILES = Package.swift Sources Tests Tools App
 
-.PHONY: doctor docs format lint test check mac run simulator release device
+.PHONY: doctor docs format lint test check mac run simulator release device logs diagnose diagnose-simulator diagnose-device diagnose-test
 
 doctor:
 	swift --version
@@ -21,7 +21,7 @@ lint:
 	plutil -lint App/TinyHikers.xcodeproj/project.pbxproj
 
 test:
-	sh scripts/test-mac.sh
+	bash scripts/test-mac.sh
 
 check: docs lint test mac
 
@@ -33,3 +33,12 @@ run: mac
 
 simulator release device:
 	sh scripts/ios.sh $@
+
+logs:
+	/usr/bin/log stream --level debug --style compact --predicate 'subsystem == "com.satter0827.TinyHikers"'
+
+diagnose:
+	ruby scripts/diagnose.rb mac
+
+diagnose-simulator diagnose-device diagnose-test:
+	ruby scripts/diagnose.rb $(@:diagnose-%=%)

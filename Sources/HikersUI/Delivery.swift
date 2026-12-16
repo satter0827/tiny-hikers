@@ -1,3 +1,4 @@
+import HikersCore
 import HikersMedia
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,7 +15,9 @@ final class Delivery: Identifiable, Sendable {
     let kind: Output
     let url: URL
 
-    init(_ kind: Output) throws {
+    let trace: Trace?
+    init(_ kind: Output, trace: Trace? = nil) throws {
+        self.trace = trace
         self.kind = kind
         let folder = try ExportFiles.current.createDirectory()
         url = folder.appendingPathComponent("フォトコトコ." + kind.suffix)
@@ -85,7 +88,10 @@ final class Delivery: Identifiable, Sendable {
         let finish: (Delivery, Bool) -> Void
         func makeUIViewController(context: Context) -> UIActivityViewController {
             let controller = UIActivityViewController(activityItems: [item.url], applicationActivities: nil)
-            controller.completionWithItemsHandler = { _, _, _, error in
+            controller.completionWithItemsHandler = { _, completed, _, error in
+                item.trace?.record(
+                    error != nil ? .exportFailed : completed ? .delivered : .cancelled,
+                    error != nil ? .error : .info, reason: .share, error: error)
                 DispatchQueue.main.async { finish(item, error != nil) }
             }
             return controller
@@ -108,19 +114,27 @@ final class Delivery: Identifiable, Sendable {
             func sharingServicePicker(
                 _ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?
             ) {
-                if service == nil { parent.finish(parent.item, false) }
+                if service == nil {
+                    parent.item.trace?.record(.cancelled, reason: .share)
+                    parent.finish(parent.item, false)
+                }
             }
             func sharingServicePicker(
                 _ sharingServicePicker: NSSharingServicePicker,
                 delegateFor sharingService: NSSharingService
             ) -> NSSharingServiceDelegate? { self }
             func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+                parent.item.trace?.record(.delivered, reason: .share)
                 parent.finish(parent.item, false)
             }
             func sharingService(
                 _ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error
             ) {
-                parent.finish(parent.item, (error as NSError).code != NSUserCancelledError)
+                let failed = (error as NSError).code != NSUserCancelledError
+                parent.item.trace?.record(
+                    failed ? .exportFailed : .cancelled, failed ? .error : .info, reason: .share, error: error
+                )
+                parent.finish(parent.item, failed)
             }
         }
         func makeCoordinator() -> Coordinator { Coordinator(self) }

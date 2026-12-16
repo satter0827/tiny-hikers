@@ -85,6 +85,8 @@ extension Simulation {
         if let foot = ground.landing(from: old, to: a.position) {
             let speed = a.velocity
             a.land(foot, continuing: true)
+            Trace.current?.record(
+                .landed, reason: .contact, Evidence(tick: tick, actor: a.id, floor: foot.index))
             if let pad = actors.firstIndex(where: {
                 $0.kind == .spring && $0.floor == foot.index && $0.position.distance(to: foot.point) < 27
             }) {
@@ -103,6 +105,11 @@ extension Simulation {
                         && (actors[i].kind.person || actors[i].kind.loose)
                         && abs(actors[i].position.x - a.position.x) < 30
                     {
+                        Trace.current?.record(
+                            .supportChanged, reason: .impact,
+                            Evidence(
+                                tick: tick, actor: actors[i].id, related: a.id, previousFloor: foot.index,
+                                action: .air))
                         actors[i].launch(CGPoint(x: actors[i].position.x < a.position.x ? -90 : 90, y: -171))
                     }
                     a.action = .wave; a.wait = 0.34
@@ -110,11 +117,16 @@ extension Simulation {
             }
         } else if a.position.y > size.height {
             a.land(ground.nearest(old)!)
+            Trace.current?.record(
+                .returned, .notice, reason: .outOfBounds, Evidence(tick: tick, actor: a.id, floor: a.floor))
             a.effect = 0.5
         }
     }
 
     private mutating func bounce(_ a: inout Actor, _ i: Int) {
+        Trace.current?.record(
+            .bounced, reason: .contact,
+            Evidence(tick: tick, actor: a.id, related: actors[i].id, previousFloor: a.floor))
         let x = (random() - 0.5) * 280
         a.launch(CGPoint(x: x, y: -440 - random() * 130))
         a.cooldown = 1.35
@@ -200,7 +212,11 @@ extension Simulation {
             }
             next = leg.start
             if a.position.distance(to: next) < 3 {
-                if leg.start.distance(to: leg.end) < 4 {
+                let crossing = leg.start.distance(to: leg.end) < 4
+                Trace.current?.record(
+                    .supportChanged, reason: crossing ? .contact : .jump,
+                    Evidence(tick: tick, actor: a.id, previousFloor: f, floor: leg.index))
+                if crossing {
                     a.floor = leg.index; a.position = leg.end
                 } else {
                     // Land just past the lip. Gravity is applied before each position update.
@@ -278,6 +294,7 @@ extension Simulation {
             actors[i].floor = nil
             actors[i].angle = 0
             actors[i].carriedBy = a.id
+            Trace.current?.record(.pickedUp, Evidence(tick: tick, actor: actors[i].id, related: a.id))
             a.action = .snack; a.wait = 1.5
         case .tent:
             if actors.contains(where: { $0.action == .sleep && $0.position.distance(to: a.position) < 25 }) {

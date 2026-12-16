@@ -99,6 +99,7 @@ public struct Simulation: Codable, Sendable {
 
     public init(sample: Backdrop, seed: UInt64 = .random(in: 1...UInt64.max)) {
         self.init(paths: sample.paths, aspect: 852.0 / 1846, seed: seed)
+        Trace.current?.record(.sample, .notice, Evidence(tick: tick, sample: sample, seed: seed))
         let positions: [Double]
         switch sample {
         case .cat:

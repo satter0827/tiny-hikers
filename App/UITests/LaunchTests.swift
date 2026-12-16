@@ -14,6 +14,22 @@ import XCTest
         add(image)
     }
 
+    func testDiagnostics() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-volatile-world")
+        app.launch()
+        tap("menu", in: app)
+        tap("diagnostics", in: app)
+        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
+        tap("deleteDiagnostics", in: app)
+        tap("削除する", in: app)
+        XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shareDiagnostics"].exists)
+        tap("closeDiagnostics", in: app)
+        XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
+    }
+
     func testLivePlay() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

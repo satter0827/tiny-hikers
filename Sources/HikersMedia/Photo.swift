@@ -40,21 +40,39 @@ public struct Photo: Sendable {
         c.draw(decoded, in: rect)
         guard let image = c.makeImage() else { throw MediaError.photo }
         try Task.checkCancellation()
+        Trace.current?.record(.decoded)
         let subjects = detect(image)
         try Task.checkCancellation()
         return Photo(image: image, subjects: subjects)
     }
 
-    private static func detect(_ image: CGImage) -> Subjects? {
+    static func detect(
+        _ image: CGImage,
+        perform: (VNImageRequestHandler, VNRequest) throws -> Void = { try $0.perform([$1]) }
+    ) -> Subjects? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do { try handler.perform([request]) } catch { return contrastRidge(image) }
-        guard let mask = request.results?.first?.instanceMask,
+        do { try perform(handler, request) } catch {
+            Trace.current?.record(.visionFallback, .notice, reason: .vision, error: error)
+            return contrastRidge(image)
+        }
+        guard let mask = request.results?.first?.instanceMask else {
+            Trace.current?.record(.visionResult, .notice, reason: .noSubject)
+            return nil
+        }
+        guard
             CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8,
             CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess
-        else { return nil }
+        else {
+            Trace.current?.record(.visionResult, .error, reason: .invalidMask)
+            return nil
+        }
         defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(mask) else { return nil }
+        guard let base = CVPixelBufferGetBaseAddress(mask) else {
+            Trace.current?.record(.visionResult, .error, reason: .invalidMask)
+            return nil
+        }
+        Trace.current?.record(.visionResult, reason: .mask)
         let w = CVPixelBufferGetWidth(mask), h = CVPixelBufferGetHeight(mask)
         let stride = CVPixelBufferGetBytesPerRow(mask)
         var labels = [UInt8]()

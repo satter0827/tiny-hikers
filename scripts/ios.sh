@@ -12,7 +12,16 @@ case "$action" in
       abort "Install an iOS Simulator runtime in Xcode" unless phone
       puts phone.fetch("udid")
     ')}
-    xcodebuild "$@" -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO test
+    mkdir -p build
+    touch build/ui-start
+    status=0
+    xcodebuild "$@" -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO test || status=$?
+    # Only read the isolated test history. Preserve the original xcodebuild status on failure.
+    if root=$(xcrun simctl get_app_container "$id" com.satter0827.TinyHikers data); then
+      history="$root/Library/Application Support/com.satter0827.TinyHikers/UITestDiagnostics/events.jsonl"
+      if test "$history" -nt build/ui-start; then cp "$history" build/ui-events.jsonl || echo "UI diagnostics unavailable"; fi
+    fi
+    exit "$status"
     ;;
   release)
     xcodebuild "$@" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
@@ -22,6 +31,10 @@ case "$action" in
     test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "フォトコトコ"
     test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"
     test -s "$app/Assets.car"
+    plutil -lint "$app/PrivacyInfo.xcprivacy"
+    binary=$(xcrun dwarfdump --uuid "$app/TinyHikers" | awk '/arm64/ {print $2}')
+    symbols=$(xcrun dwarfdump --uuid "$app.dSYM" | awk '/arm64/ {print $2}')
+    test -n "$binary" && test "$binary" = "$symbols" || exit 1
     ;;
   device)
     : "${DEVICE_ID:?Set DEVICE_ID to the paired iPhone identifier}"
