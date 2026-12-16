@@ -16,6 +16,12 @@ public struct World: Sendable {
         public let id: UUID
         public let original: URL?
         fileprivate var pendingRemoval: Set<UUID>?
+
+        init(game: Simulation, id: UUID = UUID(), original: URL? = nil) {
+            self.game = game
+            self.id = id
+            self.original = original
+        }
     }
     public var state: State
     public let background: Background
@@ -27,17 +33,17 @@ public struct World: Sendable {
     }
 
     public init() {
-        state = State(game: .onFrame(), id: UUID(), original: nil)
+        state = State(game: .onFrame())
         background = .frame
     }
 
     public init(sample: Backdrop) {
-        state = State(game: Simulation(sample: sample), id: UUID(), original: nil)
+        state = State(game: Simulation(sample: sample))
         background = .sample(Artwork.background(sample))
     }
 
     public init(image: CGImage, original: URL?, game: Simulation) {
-        self.init(state: State(game: game, id: UUID(), original: original), image: image)
+        self.init(state: State(game: game, original: original), image: image)
     }
 
     init(state: State, image: CGImage) {
