@@ -68,6 +68,9 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
 5. 処理が遅い場合はInstrumentsのSignpostsでRestore、Checkpoint、Photo analysis、Terrain、Encodeの区間を比較します。クラッシュは配布時のアーカイブを使ってXcode Organizerで該当箇所を確認します。
 
+`updatesResumed` はメニューやダイアログなどで意図的に更新を止めた後の再開です。`slowUpdate` はそれ以外の250ミリ秒を超える更新間隔で、単独ではフリーズの証拠にはなりません。
+`LONG_RUN=1 swift test --disable-xctest --filter diagnosticsDoNotAlterSeededSimulation` で、最大人数と道具数での30分相当を固定乱数で比較できます。実機での発熱は別途確認します。
+
 ### 変更を提出する
 
 作業ブランチで対象の設計と検証条件を一緒に更新します。要件の状態を変更するときは、状態名をリンクにして、

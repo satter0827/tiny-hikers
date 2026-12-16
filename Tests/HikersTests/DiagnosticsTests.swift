@@ -169,6 +169,22 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(faults.map(\.reason) == [.invalidFloor, .unrelatedRider])
 }
 
+@MainActor @Test func intentionalPausesAreNotSlowUpdates() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root)
+    let studio = Studio(diagnostics: diagnostics)
+    _ = studio.advance(now: 0)
+    studio.noteSuspension(.menu)
+    _ = studio.advance(now: 2.25)
+    _ = studio.advance(now: 3)
+    let events = try await entries(diagnostics)
+    let resumed = try #require(events.first { $0.event == .updatesResumed })
+    #expect(resumed.reason == .menu && resumed.details.delayMs == 2250)
+    let gaps = events.filter { $0.event == .slowUpdate }
+    #expect(gaps.map { $0.details.delayMs } == [750])
+}
+
 @Test func diagnosticsDoNotAlterSeededSimulation() async throws {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

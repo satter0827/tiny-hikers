@@ -99,6 +99,12 @@ struct Draft {
     @ObservationIgnored private var motion: Trace?
     @ObservationIgnored private var dragTrace: Trace?
     @ObservationIgnored private var lastDelay = -Double.infinity
+    @ObservationIgnored private var suspendedBy: Reason?
+
+    // A deliberate pause in the UI timer isn't evidence of a hang.
+    func noteSuspension(_ reason: Reason) {
+        if suspendedBy == nil { suspendedBy = reason }
+    }
 
     init(store: WorldStore? = nil, diagnostics: Diagnostics? = nil) {
         self.store = store
@@ -172,19 +178,23 @@ struct Draft {
     var frame: Frame { reviewing ? clip[index] : Frame(game) }
 
     func interrupt() {
-        time = nil; remainder = 0
+        time = nil; remainder = 0; suspendedBy = nil
         release(interrupted: true)
         draft?.stroke = []
     }
 
     @discardableResult func advance(now: Double) -> Bool {
-        defer { time = now }
+        defer { time = now; suspendedBy = nil }
         guard let time else { return false }
         guard !frozen || playing else { return false }
-        if now - time > 0.25, now - lastDelay > 10 {
-            lastDelay = now
-            operation()?.record(
-                .slowUpdate, .notice, Evidence(tick: game.tick, count: Int((now - time) * 1000)))
+        if now - time > 0.25 {
+            let details = Evidence(tick: game.tick, delayMs: Int((now - time) * 1000))
+            if let suspendedBy {
+                operation()?.record(.updatesResumed, reason: suspendedBy, details)
+            } else if now - lastDelay > 10 {
+                lastDelay = now
+                operation()?.record(.slowUpdate, .notice, details)
+            }
         }
         let rate = playing ? Recording.fps : Simulation.frequency
         remainder += min(0.1, max(0, now - time)) * Double(rate)

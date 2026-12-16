@@ -84,6 +84,7 @@ public struct HikersView: View {
             guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
                 !choosingShare, message == nil
             else {
+                studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
                 return
             }
             if studio.advance(now: now) && audible { sound.play() }

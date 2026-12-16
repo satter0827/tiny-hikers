@@ -4,7 +4,7 @@ import OSLog
 // Fields accepted from callers are enums, numbers and per-operation IDs only.
 // Never interpolate Error descriptions, image metadata, URLs or gesture coordinates.
 package enum Event: String, Codable, Sendable {
-    case launch, active, inactive, background, disappeared, slowUpdate
+    case launch, active, inactive, background, disappeared, slowUpdate, updatesResumed
     case restoreStarted, restoreMissing, restoreFailed, restored
     case checkpoint, saveFailed, saveRecovered, saved, cleanupFailed, resetFailed, frameOpened, sampleClosed
     case photoStarted, decoded, visionFallback, visionResult, terrainReady, photoFailed, cancelled
@@ -16,7 +16,7 @@ package enum Event: String, Codable, Sendable {
 package enum Reason: String, Codable, Sendable {
     case manifestRead, manifestDecode, validation, imageRead, dimensions
     case directory, backup, imageEncode, imageWrite, manifestWrite, cleanup
-    case timer, phase, world, actors, sound, edit, exit
+    case timer, phase, world, actors, edit, exit, menu, processing, dialog
     case picker, file, decode, vision, noSubject, invalidMask, mask, manual, automatic
     case photo, video, render, effects, mux, finalize, permission, original, save, share
     case limit, bridgeSpan, placement, missingActor, bridgeRemoved, bridgeMoved, renumbered
@@ -41,17 +41,18 @@ package struct Evidence: Codable, Sendable {
     package var sample: Backdrop?
     package var seed: UInt64?
     package var trigger: Reason?
+    package var delayMs: Int?
 
     package init(
         tick: Int? = nil, actor: Int? = nil, kind: Kind? = nil, related: Int? = nil,
         previousFloor: Int? = nil, floor: Int? = nil, action: Action? = nil, count: Int? = nil,
         sound: Bool? = nil, share: Bool? = nil, sample: Backdrop? = nil, seed: UInt64? = nil,
-        trigger: Reason? = nil
+        trigger: Reason? = nil, delayMs: Int? = nil
     ) {
         self.tick = tick; self.actor = actor; self.kind = kind; self.related = related
         self.previousFloor = previousFloor; self.floor = floor; self.action = action
         self.count = count; self.sound = sound; self.share = share; self.sample = sample
-        self.seed = seed; self.trigger = trigger
+        self.seed = seed; self.trigger = trigger; self.delayMs = delayMs
     }
 }
 
@@ -153,7 +154,7 @@ package final class Diagnostics: @unchecked Sendable {
     private var bytes = 0
     private var written = 0
     private var scheduled = false
-    private var lastFailure: (Event, Reason?, Int?, Date)?
+    private var lastFailure: (Event, Reason?, FailureDomain?, Int?, Date)?
     private let encoder = JSONEncoder()
     private let version: String
     private let build: String
@@ -203,11 +204,11 @@ package final class Diagnostics: @unchecked Sendable {
         queue.async { [self] in
             if event == .saveFailed || level == .fault {
                 if let lastFailure, lastFailure.0 == event, lastFailure.1 == reason,
-                    lastFailure.2 == code, time.timeIntervalSince(lastFailure.3) < 30
+                    lastFailure.2 == domain, lastFailure.3 == code, time.timeIntervalSince(lastFailure.4) < 30
                 {
                     return
                 }
-                lastFailure = (event, reason, code, time)
+                lastFailure = (event, reason, domain, code, time)
             } else if event == .saveRecovered {
                 lastFailure = nil
             }

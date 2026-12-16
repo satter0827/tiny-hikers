@@ -55,7 +55,7 @@ def test_summary
   report = {}
   log = "build/unit.log"
   if File.file?(log)
-    report[:mac] = File.readlines(log, chomp: true).grep(/✘|error:|failed|[Ss]eed|Test run with/).map do |line|
+    report[:mac] = File.readlines(log, chomp: true).grep(/✘|error:|failed|[Ss]eed[=:]|Test run with/).map do |line|
       line.gsub(Dir.pwd + "/", "").gsub(Dir.home, "~")
     end
   end
