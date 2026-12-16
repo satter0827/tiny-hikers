@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TinyHikers",
-    defaultLocalization: "ja",
+    defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "HikersCore", targets: ["HikersCore"]),
@@ -15,7 +15,9 @@ let package = Package(
         .target(name: "HikersCore"),
         .target(name: "HikersRendering", dependencies: ["HikersCore"], resources: [.process("Resources")]),
         .target(name: "HikersMedia", dependencies: ["HikersRendering", "HikersCore"]),
-        .target(name: "HikersUI", dependencies: ["HikersMedia", "HikersRendering", "HikersCore"]),
+        .target(
+            name: "HikersUI", dependencies: ["HikersMedia", "HikersRendering", "HikersCore"],
+            resources: [.process("Resources")]),
         .executableTarget(
             name: "TinyHikersPreview",
             dependencies: ["HikersUI", "HikersMedia", "HikersCore", "HikersRendering"],

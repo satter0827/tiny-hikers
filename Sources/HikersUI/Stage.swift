@@ -35,6 +35,13 @@ struct Field {
         Simulation.printBounds.applying(CGAffineTransform(scaleX: scale, y: scale))
             .offsetBy(dx: rect.minX, dy: rect.minY)
     }
+
+    var photoRect: CGRect {
+        let border = printRect.width * 0.038
+        var inner = printRect.insetBy(dx: border, dy: border)
+        inner.size.height -= border * 1.6
+        return inner
+    }
 }
 
 struct NightSky: View {
@@ -70,28 +77,29 @@ struct NightSky: View {
 }
 
 private struct EmptyPrint: View {
-    let rect: CGRect
+    let field: Field
     let selectPhoto: () -> Void
     var body: some View {
-        let border = rect.width * 0.038
+        let rect = field.printRect
+        let photo = field.photoRect
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color(red: 1, green: 0.985, blue: 0.94))
+            .frame(width: rect.width, height: rect.height)
+            .shadow(color: .black.opacity(0.24), radius: 0, y: 6)
+            .position(x: rect.midX, y: rect.midY)
         Button(action: selectPhoto) {
             VStack(spacing: 12) {
                 Image(decorative: Artwork.icons[0], scale: 1)
                     .resizable().interpolation(.none).scaledToFit()
                     .frame(height: rect.height * 0.29)
-                Text("写真を選ぶ").font(.title3.bold()).foregroundStyle(.white)
-                    .lineLimit(1).minimumScaleFactor(0.65)
+                Text(playText("photo.open")).font(.title3.bold()).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: photo.width, height: photo.height)
             .background(Color(red: 0.12, green: 0.25, blue: 0.42))
-            .padding(border).padding(.bottom, border * 1.6)
-            .background(Color(red: 1, green: 0.985, blue: 0.94))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .shadow(color: .black.opacity(0.24), radius: 0, y: 6)
         }
         .accessibilityIdentifier("photos")
-        .frame(width: rect.width, height: rect.height)
-        .position(x: rect.midX, y: rect.midY)
+        .position(x: photo.midX, y: photo.midY)
     }
 }
 
@@ -120,7 +128,7 @@ struct Stage: View {
                         .position(x: field.rect.midX, y: field.rect.midY)
                         .transition(.scale(scale: 0.54).combined(with: .opacity))
                 } else {
-                    EmptyPrint(rect: field.printRect, selectPhoto: selectPhoto)
+                    EmptyPrint(field: field, selectPhoto: selectPhoto)
                 }
             }
             .animation(quiet ? nil : .easeOut(duration: 0.24), value: studio.onFrame)
@@ -166,18 +174,19 @@ struct Stage: View {
                     }
                 }
             }
-            if !studio.reviewing { controls }
+            if !studio.reviewing { controls.id(studio.world.state.id) }
         }.clipped()
+            .onChange(of: studio.world.state.id) { cancel() }
             .onDisappear { cancel() }
     }
 
     @ViewBuilder private var controls: some View {
         let surface = input.accessibilityElement(children: .ignore).accessibilityIdentifier("stage")
         if let draft = studio.draft {
-            surface.accessibilityLabel("足場を描く")
-                .accessibilityValue("足場\(draft.paths.count)本")
+            surface.accessibilityLabel(playText("path.edit"))
+                .accessibilityValue(playText("count.paths", draft.paths.count))
                 .accessibilityActions {
-                    Button("写真の中央に足場を追加") {
+                    Button(playText("path.middle")) {
                         let size = field.size
                         studio.draft?.stroke = [0.15, 0.85].map {
                             CGPoint(x: size.width * $0, y: size.height / 2)
@@ -186,46 +195,52 @@ struct Stage: View {
                         studio.draft?.finish()
                     }
                     ForEach(draft.paths.indices, id: \.self) { i in
-                        Button("足場\(i+1)を消す") {
+                        Button(playText("path.remove", i + 1)) {
                             if studio.draft?.paths.indices.contains(i) == true {
                                 studio.draft?.paths.remove(at: i)
+                                studio.draft?.invalid = false
                                 if studio.draft?.paths.isEmpty == true { studio.draft?.erase = false }
                             }
                         }
                     }
                 }
         } else if building {
-            surface.accessibilityLabel(studio.anchor == nil ? "橋の始点" : "橋の終点")
+            surface.accessibilityLabel(playText(studio.anchor == nil ? "bridge.start" : "bridge.end"))
                 .accessibilityActions {
                     ForEach(studio.game.paths.indices, id: \.self) { i in
                         let ridge = studio.game.paths[i]
-                        Button("足場\(i+1)の左端") { bridge(at: ridge.at(ridge.left)) }
-                        Button("足場\(i+1)の右端") { bridge(at: ridge.at(ridge.right)) }
+                        Button(playText("path.left", i + 1)) { bridge(at: ridge.at(ridge.left)) }
+                        Button(playText("path.right", i + 1)) { bridge(at: ridge.at(ridge.right)) }
                     }
                 }
         } else {
             let people = studio.game.population
-            surface.accessibilityLabel(studio.onFrame ? "写真のふち" : "写真の遊び場")
-                .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
+            surface.accessibilityLabel(studio.onFrame ? playText("stage.frame") : playText("stage.photo"))
+                .accessibilityValue(playText.counts(people: people, toys: studio.game.actors.count - people))
                 .accessibilityActions {
                     if studio.onFrame {
-                        Button("こびとを呼ぶ") { studio.game.call(to: Simulation.printBounds.origin) }
+                        Button(playText("stage.call")) { studio.game.call(to: Simulation.printBounds.origin) }
                     }
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
-                        let trim = actor.personality.stitched ? "刺しゅうと" : ""
-                        let name =
-                            actor.kind.person
-                            ? "\(trim)\(actor.personality.ornament.name)の\(actor.kind.name)"
-                            : "\(actor.kind.name)\(actor.id)"
+                        let name = playText.name(actor, in: studio.game.actors)
                         let riding =
                             actor.support != nil
                             || studio.game.actors.contains(where: { $0.tether == actor.id })
-                        Button(riding ? "\(name)が手を離す" : "\(name)をタップ") { studio.game.tap(actor.id) }
-                        if actor.kind.person && !studio.onFrame {
-                            Button("\(name)に風船を渡す") { studio.place(.balloon, at: actor.center) }
-                            Button("\(name)にロープを渡す") { studio.place(.rope, at: actor.center) }
+                        let action =
+                            actor.kind == .balloon
+                            ? playText("action.pop", name) : playText("action.tap", name)
+                        Button(riding ? playText("action.release", name) : action) {
+                            studio.game.tap(actor.id)
                         }
-                        if !studio.onFrame { Button("\(name)をしまう") { studio.putAway(actor.id) } }
+                        if actor.kind.person && !studio.onFrame {
+                            Button(playText("action.balloon", name)) {
+                                studio.place(.balloon, at: actor.center)
+                            }
+                            Button(playText("action.rope", name)) { studio.place(.rope, at: actor.center) }
+                        }
+                        if !studio.onFrame {
+                            Button(playText("action.store", name)) { studio.putAway(actor.id) }
+                        }
                     }
                 }
         }
@@ -334,16 +349,10 @@ struct Stage: View {
             bridge(at: p)
         } else if let selected {
             if dragStarted {
-                if field.bin.contains(location) {
-                    studio.putAway(selected)
-                } else {
-                    motion.sample(location, at: time)
-                    if !studio.game.release(
-                        velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
-                    {
-                        studio.ropeHint = UUID()
-                    }
-                }
+                motion.sample(location, at: time)
+                studio.finishDrag(
+                    selected, overDock: field.bin.contains(location),
+                    velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
             } else if studio.game.continuingCall(near: p) {
                 studio.game.call(to: p)
             } else {
@@ -354,8 +363,8 @@ struct Stage: View {
             let tap = !studio.game.pressing && start.distance(to: location) < 7
             studio.game.release(velocity: motion.velocity(scale: field.scale))
             if tap && !moved {
-                if studio.onFrame && field.printRect.contains(start) {
-                    if field.printRect.contains(location) { selectPhoto() }
+                if studio.onFrame && field.photoRect.contains(start) {
+                    if field.photoRect.contains(location) { selectPhoto() }
                 } else {
                     studio.game.call(to: p)
                 }

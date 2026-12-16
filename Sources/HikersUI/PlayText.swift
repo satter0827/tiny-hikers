@@ -1,0 +1,63 @@
+import Foundation
+import HikersCore
+
+let playText = PlayText()
+
+struct PlayText: Sendable {
+    let bundle: Bundle
+    let locale: Locale
+
+    init(bundle: Bundle = .module, locale: Locale = .current) {
+        self.bundle = bundle
+        self.locale = locale
+    }
+
+    func callAsFunction(_ key: String, _ arguments: CVarArg...) -> String {
+        let format = bundle.localizedString(forKey: key, value: nil, table: nil)
+        if arguments.isEmpty { return format }
+        return String(format: format, locale: locale, arguments: arguments)
+    }
+
+    func counts(people: Int, toys: Int) -> String {
+        self("stage.counts", self("count.people", people), self("count.toys", toys))
+    }
+
+    func time(frame: Int, total: Int) -> String {
+        func seconds(_ frames: Int) -> String {
+            (Double(frames) / Double(Recording.fps)).formatted(
+                .number.locale(locale).precision(.fractionLength(1)))
+        }
+        return self("replay.time", seconds(frame), seconds(total))
+    }
+
+    func feedback(_ issue: Studio.Feedback) -> String {
+        switch issue {
+        case .saveError: self("error.saveWorld")
+        case .peopleLimit: self("limit.people", Simulation.peopleLimit)
+        case .itemLimit: self("limit.toys", Simulation.itemLimit)
+        case .chooseEnds: self("bridge.ends")
+        case .bridge(.tooShort): self("bridge.short")
+        case .bridge(.tooSteep): self("bridge.steep")
+        }
+    }
+
+    func addLabel(_ kind: Kind) -> String {
+        switch kind {
+        case .red, .yellow, .green, .bridge: self("add.\(kind.rawValue)")
+        default: self("add.toy", self("kind.\(kind.rawValue)"))
+        }
+    }
+
+    func name(_ actor: Actor, in actors: [Actor]) -> String {
+        let kind = self("kind.\(actor.kind.rawValue)")
+        if actor.kind.person {
+            let ornament = self("hat.\(actor.personality.ornament)")
+            return self(actor.personality.stitched ? "name.stitched" : "name.hat", kind, ornament)
+        }
+        let matches = actors.filter { $0.kind == actor.kind }
+        guard matches.count > 1, let index = matches.firstIndex(where: { $0.id == actor.id }) else {
+            return kind
+        }
+        return self("name.toy", kind, index + 1)
+    }
+}

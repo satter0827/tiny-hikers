@@ -51,9 +51,18 @@ struct Draft {
     let original: URL?
     var paths: [Ridge]
     var replacing: Bool
-    var erase = false
+    var erase = false {
+        didSet { invalid = false }
+    }
     var stroke = [CGPoint]()
     var invalid = false
+    enum Instruction: String, CaseIterable {
+        case draw, extend, erase, aim
+    }
+    var instruction: Instruction {
+        if erase { return invalid ? .aim : .erase }
+        return invalid ? .extend : .draw
+    }
     mutating func finish() {
         defer { stroke = [] }
         if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
@@ -72,11 +81,12 @@ struct Draft {
     private let store: WorldStore?
     private(set) var world: World
     // Keep just the original session, even when moving between several samples.
-    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording)?
+    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording, deleted: Actor?)?
     var sampling: Bool { home != nil }
     var onFrame: Bool { world.image == nil && draft == nil }
+    var canReset: Bool { !sampling && (!onFrame || store?.hasManifest == true) }
     var image: CGImage? { draft?.image ?? world.image }
-    var original: URL? { (home?.world ?? world).state.original }
+    var original: URL? { personalWorld.state.original }
     var game: Simulation {
         get { world.state.game }
         set { world.state.game = newValue }
@@ -91,7 +101,17 @@ struct Draft {
     var index = 0
     var deleted: Actor?
     var anchor: CGPoint?
-    var feedback: String?
+    enum Feedback: Equatable {
+        case saveError, peopleLimit, itemLimit, chooseEnds, bridge(Terrain.BridgeIssue)
+    }
+    var feedback: Feedback?
+    private(set) var awaitingReplacement = false
+    private var personalWorld: World { home?.world ?? world }
+    var hasPhoto: Bool {
+        if case .photo = personalWorld.background { return true }
+        return false
+    }
+    var movingPeople: Bool { personalWorld.state.game.population > 0 }
     var ropeHint: UUID?
     var frozen: Bool { paused || draft != nil || reviewing }
     private var recording = Recording()
@@ -161,10 +181,10 @@ struct Draft {
         if home == nil {
             interrupt()
             do { try checkpoint() } catch {
-                feedback = Self.saveError
+                feedback = .saveError
                 return
             }
-            home = (world, camera, paused, recording)
+            home = (world, camera, paused, recording, deleted)
         }
         replace(World(sample: sample))
     }
@@ -175,39 +195,32 @@ struct Draft {
         camera = home.camera
         paused = home.paused
         recording = home.recording
+        deleted = home.deleted
         self.home = nil
     }
 
-    static let saveError = "遊び場を保存できません。空き容量を確認してください。"
-
     private func replace(_ new: World) {
         resume()
-        world = new; paused = false; ropeHint = nil
+        world = new; awaitingReplacement = false; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
     func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
+        guard !awaitingReplacement else { return }
         draft = Draft(image: image, original: original, paths: paths, replacing: true)
-        if !paths.isEmpty { commit(); draft = nil }
+        if !paths.isEmpty { commit() }
     }
+
     func edit() {
-        guard let image = world.image else { return }
+        guard let image = world.image, draft == nil else { return }
         interrupt(); anchor = nil
         draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
     }
+
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
         if draft.replacing {
-            var next = Simulation(
-                paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
-            next.moveTeam(from: home?.world.state.game ?? game)
-            let photo = World(image: draft.image, original: draft.original, game: next)
-            do { try store?.write(photo) } catch {
-                feedback = Self.saveError
-                return
-            }
-            home = nil
-            replace(photo)
+            if hasPhoto { awaitingReplacement = true } else { installPhoto(draft) }
         } else {
             if draft.paths != game.paths {
                 game.edit(draft.paths)
@@ -217,6 +230,26 @@ struct Draft {
         }
     }
 
+    func resolveReplacement(accept: Bool) {
+        guard awaitingReplacement, let draft else { return }
+        awaitingReplacement = false
+        if accept { installPhoto(draft) } else { self.draft = nil }
+    }
+
+    private func installPhoto(_ draft: Draft) {
+        var next = Simulation(
+            paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
+        next.moveTeam(from: personalWorld.state.game)
+        let photo = World(image: draft.image, original: draft.original, game: next)
+        do { try store?.write(photo) } catch {
+            self.draft = nil
+            feedback = .saveError
+            return
+        }
+        home = nil
+        replace(photo)
+    }
+
     func place(
         _ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero,
         feeling: Double = 0
@@ -224,11 +257,11 @@ struct Draft {
         guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
-            feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
+            feedback = kind.person ? .peopleLimit : .itemLimit
             return
         }
         if kind == .bridge {
-            if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
+            if let point { bridgePoint(point) } else { feedback = .chooseEnds }
             return
         }
         let view = viewport ?? CGRect(origin: .zero, size: game.size)
@@ -254,13 +287,25 @@ struct Draft {
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
-            if game.addBridge(from: anchor, to: point) == nil {
-                feedback = "足場の間隔を広げて、もう一度選んでください。"
-            } else {
+            guard game.canAdd(.bridge) else { feedback = .itemLimit; return }
+            guard let end = game.paths.nearest(point)?.point else { feedback = .chooseEnds; return }
+            if let issue = Terrain.bridgeIssue(anchor, end) {
+                feedback = .bridge(issue)
+            } else if game.addBridge(from: anchor, to: end) != nil {
                 self.anchor = nil
+            } else {
+                feedback = .chooseEnds
             }
         } else {
             anchor = game.paths.nearest(point)?.point
+        }
+    }
+    func finishDrag(_ id: Int, overDock: Bool, velocity: CGPoint, feeling: Double = 0) {
+        guard game.grabbed == id else { return }
+        if overDock && !onFrame {
+            putAway(id)
+        } else if !game.release(velocity: velocity, feeling: feeling) {
+            ropeHint = UUID()
         }
     }
     func putAway(_ id: Int) {

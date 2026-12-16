@@ -29,10 +29,8 @@ func recording(_ sample: Backdrop, count: Int) -> [Frame] {
     #expect(Artwork.icons.count == 12)
     for kind in Kind.allCases {
         #expect(Artwork.image(kind).height > 100)
-        #expect(!kind.name.isEmpty)
     }
     for sample in Backdrop.allCases {
-        #expect(!sample.title.isEmpty)
         let scene = SceneRenderer(Artwork.background(sample))
         for frame in recording(sample, count: 180).enumerated().filter({ $0.offset % 15 == 0 }).map(\.element)
         {

@@ -36,7 +36,7 @@ import Testing
     for kind in [Output.video, .photo] {
         let item = try Delivery(kind)
         try Data([1]).write(to: item.url)
-        #expect(item.url.lastPathComponent == (kind == .photo ? "フォトコトコ.jpg" : "フォトコトコ.mp4"))
+        #expect(item.url.lastPathComponent == playText("app.name") + "." + kind.suffix)
         item.discard()
         #expect(!FileManager.default.fileExists(atPath: item.url.path))
     }
@@ -113,6 +113,8 @@ import Testing
     studio.place(.yellow)
     let team = studio.game.actors.filter(\.kind.person)
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     studio.edit()
@@ -127,8 +129,41 @@ import Testing
     #expect(studio.game.paths.last?.left == 50)
     for a in studio.game.actors { studio.putAway(a.id) }
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     #expect(studio.deleted == nil)
+}
+
+@Test func drawingHintsFollowTheCurrentTool() {
+    var draft = Draft(
+        image: Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, replacing: false)
+    #expect(draft.instruction == .draw)
+    draft.stroke = [.zero]
+    draft.finish()
+    #expect(draft.instruction == .extend)
+    draft.erase = true
+    #expect(draft.instruction == .erase)
+    draft.stroke = [.zero]
+    draft.finish()
+    #expect(draft.instruction == .aim)
+    draft.erase = false
+    #expect(!draft.invalid)
+}
+
+@MainActor @Test func namesDistinguishHatsAndExplainTrayActions() throws {
+    let studio = Studio()
+    studio.choose(.cat)
+    for actor in studio.game.actors { studio.putAway(actor.id) }
+    for _ in 0..<Simulation.peopleLimit { studio.place(.red) }
+    let text = try localized("ja")
+    let names = studio.game.actors.map { text.name($0, in: studio.game.actors) }
+    #expect(Set(names).count == Simulation.peopleLimit)
+    #expect(names.allSatisfy { $0.contains("赤ぼうし") })
+    #expect(text.addLabel(.yellow) == "友だちが大好きな黄ぼうしを追加")
+    #expect(text.addLabel(.green) == "食いしんぼうの緑ぼうしを追加")
+    #expect(text.addLabel(.bridge) == "つり橋をかける")
+    #expect(text.addLabel(.rice) == "おにぎりを置く")
 }
 
 @MainActor @Test func buildingAndUndo() {
@@ -139,6 +174,7 @@ import Testing
     let p = studio.game.paths[0].at(110)
     studio.place(.bridge, at: p); studio.bridgePoint(p)
     #expect(studio.anchor != nil)
+    #expect(studio.feedback == .bridge(.tooShort))
     studio.bridgePoint(studio.game.paths[1].at(305))
     #expect(studio.anchor == nil)
     let id = studio.game.actors.last!.id
@@ -204,6 +240,18 @@ import Testing
     #expect(!studio.frozen)
 }
 
+@Test(arguments: [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)])
+func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
+    let field = Field.opening(in: area, insets: .init())
+    let frame = field.printRect
+    let photo = field.photoRect
+    #expect(frame.contains(photo))
+    #expect(photo.contains(CGPoint(x: frame.midX, y: frame.midY)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.minY + 1)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.maxY - 1)))
+    #expect(photo.minX > frame.minX && photo.maxX < frame.maxX)
+}
+
 @MainActor @Test func openingSupportsPlayWithoutAPhoto() throws {
     let studio = Studio()
     #expect(studio.onFrame)
@@ -243,6 +291,52 @@ import Testing
     #expect(studio.clip.count == 1)
 }
 
+@MainActor @Test func aDragOnlyAffectsThePlaygroundWhereItStarted() throws {
+    let studio = Studio()
+    let id = try #require(studio.game.actors.first?.id)
+    studio.game.grab(id)
+    studio.game.drag(to: CGPoint(x: 180, y: 390))
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+    studio.game.grab(id)
+    studio.choose(.flan)
+    let sample = studio.game.actors
+    #expect(sample.contains { $0.id == id })
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.actors == sample)
+    studio.game.grab(id)
+    studio.interrupt()
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 3)
+    studio.game.grab(id)
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 2)
+    studio.goBack()
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+}
+
+@MainActor @Test func undoBelongsToThePlaygroundThatRemovedTheItem() throws {
+    let studio = Studio()
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+    studio.place(.tent)
+    let tent = try #require(studio.game.actors.last)
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    #expect(studio.deleted == nil)
+    studio.choose(.cat)
+    studio.putAway(try #require(studio.game.actors.first).id)
+    studio.goBack()
+    #expect(studio.deleted == tent)
+    studio.undo()
+    #expect(studio.game.actors.contains { $0.id == tent.id && $0.kind == .tent })
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
+    #expect(!studio.sampling && studio.deleted == nil)
+}
+
 @MainActor @Test func samplesNeverReplaceThePersonalSession() throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
     let store = WorldStore(directory: directory)
@@ -280,6 +374,8 @@ import Testing
     studio.draft = nil
     #expect(try store.read().state.id == mine.state.id)
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.awaitingReplacement)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     #expect(try store.read().state.id == studio.world.state.id)
@@ -288,6 +384,8 @@ import Testing
     studio.importPhoto(Artwork.background(.flan), original: nil, paths: [])
     studio.draft?.paths = Backdrop.flan.paths
     studio.commit()
+    #expect(studio.awaitingReplacement && !studio.movingPeople)
+    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     try studio.reset()
     #expect(studio.onFrame && Studio(store: store).onFrame)
@@ -303,11 +401,21 @@ import Testing
     let invalid = Data([0, 1, 2])
     try invalid.write(to: manifest)
     let studio = Studio(store: store)
-    #expect(studio.onFrame)
+    #expect(studio.onFrame && studio.canReset)
     studio.choose(.flan); try studio.checkpoint()
+    #expect(!studio.canReset)
     #expect(try Data(contentsOf: manifest) == invalid)
     let blocked = Studio(store: WorldStore(directory: manifest))
     blocked.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
-    #expect(blocked.onFrame && blocked.feedback == Studio.saveError)
+    #expect(blocked.onFrame && blocked.feedback == .saveError)
     #expect(try Data(contentsOf: manifest) == invalid)
+    let unknown = directory.appending(path: UUID().uuidString + ".png")
+    try invalid.write(to: unknown)
+    studio.goBack()
+    #expect(studio.canReset)
+    try studio.reset()
+    #expect(!studio.canReset)
+    #expect(!FileManager.default.fileExists(atPath: manifest.path))
+    #expect(try Data(contentsOf: unknown) == invalid)
+    #expect(Studio(store: store).onFrame)
 }
