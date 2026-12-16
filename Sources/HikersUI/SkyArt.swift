@@ -124,6 +124,10 @@ extension Motif {
             "..hh..rr../..ww..ww../..hh..rr../.wwwwwwww./.wrrwwrrw./.wwrrrrww./.wpwrrwpw./.wwwwwwww./.whwhwhhw./.wwwwwwww./.wrwwwwrw./.rrrrrrrr."
         case .cake:
             "....r...g.r../...yrr...rrr./...rrr..ryrr./..wwwwwwwwww./.wwppwwppwwww/.wwwwwwwwwwwc/.cyyyyyyyyyyc/.rrrrwwrrrrrc/.cyyyyyyyyyyc/.cccccccccccc"
+        case .bean:
+            "..cc./.cyyy/yyooy/.yoo."
+        case .strawberry:
+            ".g.glg../..lgg.../.rrrrrr./rryrryrr/rrrrrryr/.ryrrrr./..rryr../...rr..."
         case .noodles:
             "...c...c.../..c...c..../...c...c..a/....yyyaaa./..aayya....../..yoyyoyy../.yyygrygyy./wwwwwwwwwww/.rrrrrrrrr./..rrrrrrr../...aaaaa..."
         }

@@ -405,14 +405,15 @@ public struct HikersView: View {
             let room = CGRect(
                 x: insets.leading, y: top, width: max(0, area.width - insets.leading - insets.trailing),
                 height: max(0, (opening ? area.height - insets.bottom : field.bottom) - top))
+            let controls = tray != nil || building || studio.deleted != nil || studio.game.grabbed != nil
+            let safe = opening ? room : controls ? .zero : room.intersection(field.visible)
             let layout = SkyLayout(
-                size: area, safe: room, photo: opening ? field.printRect : field.rect, opening: opening,
+                size: area, safe: safe, photo: opening ? field.printRect : field.rect, opening: opening,
                 grounded: clock.sky.almanac.motif.grounded)
-            let time =
-                opening && !reduceMotion
-                ? Double(studio.game.tick / 5) / (Double(Simulation.frequency) / 5) : 0
+            let animate = opening && !reduceMotion
+            let time = animate ? Landscape.time(at: studio.game.tick) : 0
             let touch =
-                opening
+                animate
                 ? studio.game.ripple.map { wave in
                     Landscape.Touch(
                         point: CGPoint(

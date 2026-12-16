@@ -9,6 +9,13 @@ struct SeasonalGesture {
     let item: Motif?
     let point: CGPoint
     let alpha: Double
+    var itemSize: Double {
+        switch item {
+        case .bean: 10
+        case .longCandy: 42
+        default: 26
+        }
+    }
 
     init?(frame: Frame, day: Almanac, quiet: Bool) {
         let elapsed = frame.tick - 4 * Simulation.frequency
@@ -29,11 +36,11 @@ struct SeasonalGesture {
             a.angle = 0.52 * amount * a.facing
         case .mask:
             a.action = .wave
-            prop = .acorn
+            prop = .bean
             dx += progress * 52
             dy -= amount * 34
         case .chocolate, .candy, .longCandy, .cake, .dumplings, .noodles, .carnation, .rose:
-            prop = mark
+            prop = mark == .cake ? .strawberry : mark
             if mark == .carnation || mark == .rose {
                 a.action = .wave
                 dy -= amount * 36

@@ -127,7 +127,7 @@ struct Stage: View {
                         let display = greeting.map { frame.showing($0.actor) } ?? frame
                         SceneRenderer.sprites(display, in: cg, reduceMotion: quiet)
                         if let greeting, let item = greeting.item {
-                            cg.stamp(item, at: greeting.point, size: 26, alpha: greeting.alpha)
+                            cg.stamp(item, at: greeting.point, size: greeting.itemSize, alpha: greeting.alpha)
                         }
                     }
                     if studio.ropeHint != nil && !studio.reviewing {

@@ -67,7 +67,7 @@ private func date(_ year: Int, _ month: Int, _ day: Int, minutes: Int = 720) -> 
         #expect(observed.count == 15)
     }
     #expect(weekly.count == 48)
-    #expect(holidays.union(weekly) == Set(Motif.allCases))
+    #expect(Set(Motif.allCases).subtracting(holidays.union(weekly)) == [.bean, .strawberry])
 }
 
 @Test func festivalBoundariesAndMovableDates() {

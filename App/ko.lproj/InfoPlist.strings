@@ -1,4 +1,5 @@
 "CFBundleDisplayName" = "Photokotoko";
 "CFBundleName" = "Photokotoko";
 "NSLocationWhenInUseUsageDescription" = "현재 위치의 일출과 일몰에 맞춰 놀이터의 하늘색을 바꿔요.";
+"NSLocationUsageDescription" = "현재 위치의 일출과 일몰에 맞춰 놀이터의 하늘색을 바꿔요.";
 "NSPhotoLibraryAddUsageDescription" = "꼬마들과 노는 장면을 사진이나 동영상으로 저장해요. 원본 사진은 바뀌지 않아요.";

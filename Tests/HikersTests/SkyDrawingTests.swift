@@ -43,6 +43,8 @@ private func instant(_ iso: String) -> Date {
         (CGRect(x: 0, y: 0, width: 390, height: 844), false),
         (CGRect(x: -140, y: -180, width: 710, height: 1260), false),
         (CGRect(x: 80, y: 0, width: 230, height: 840), true),
+        (CGRect(x: 0, y: -1100, width: 390, height: 390), true),
+        (CGRect(x: 780, y: 0, width: 390, height: 844), true),
     ] {
         let layout = SkyLayout(
             size: CGSize(width: 390, height: 844), safe: safe, photo: picture, opening: false)
@@ -93,7 +95,7 @@ private func instant(_ iso: String) -> Date {
     }
 }
 
-@Test func skyGreetingsNeverChangeTheRecordedActors() {
+@Test func skyGreetingsNeverChangeTheRecordedActors() throws {
     var game = Simulation.onFrame(seed: 1)
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = zone
@@ -102,13 +104,34 @@ private func instant(_ iso: String) -> Date {
     #expect(SeasonalGesture(frame: Frame(game), day: Almanac(at: start, zone: zone), quiet: false) == nil)
     game.tick = 5 * Simulation.frequency
     let frame = Frame(game)
+    var recording = Recording()
+    recording.record(game)
+    let clip = recording.capture(game)
+    let scene = SceneRenderer(Artwork.background(.flan))
+    func pixels(_ frame: Frame) throws -> Data {
+        let bytes = scene.bitmap(frame: frame, width: 320, height: 320)?.dataProvider?.data
+        return try #require(bytes) as Data
+    }
+    let original = try pixels(frame)
     for n in 0..<365 {
         let day = Almanac(at: calendar.date(byAdding: .day, value: n, to: start)!, zone: zone)
-        let pose = SeasonalGesture(frame: frame, day: day, quiet: false)
-        #expect(pose != nil)
-        if let pose { _ = frame.showing(pose.actor) }
-        #expect(frame == Frame(game))
+        let pose = try #require(SeasonalGesture(frame: frame, day: day, quiet: false))
+        let shown = frame.showing(pose.actor)
+        #expect(shown.actors.contains(pose.actor))
+        if day.festival?.today == true {
+            switch day.motif {
+            case .mask: #expect(pose.item == .bean)
+            case .cake: #expect(pose.item == .strawberry)
+            case .mochi:
+                let posed = try pixels(shown)
+                #expect(posed != original)
+            default: break
+            }
+        }
+        #expect(recording.capture(game) == clip)
     }
+    let saved = try pixels(#require(recording.capture(game).last))
+    #expect(saved == original)
     let day = Almanac(at: start, zone: zone)
     #expect(SeasonalGesture(frame: frame, day: day, quiet: true) == nil)
     for i in game.actors.indices { game.actors[i].responding = true }

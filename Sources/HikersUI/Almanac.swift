@@ -9,6 +9,7 @@ enum Motif: CaseIterable {
     case ginkgo, crimson, falling, wind, frost, pine, lights, crystal
     case mochi, mask, chocolate, diamond, candy, carp, carnation, rose, bamboo
     case peak, dumplings, pumpkin, longCandy, cake, noodles
+    case bean, strawberry
 }
 
 struct Almanac: Equatable {

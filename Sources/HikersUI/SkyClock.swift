@@ -11,6 +11,7 @@ import Observation
     @ObservationIgnored private var minute: Int
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var requesting = false
+    @ObservationIgnored private var awaitingPermission = false
     private let fixed: Date?
 
     init(date: Date = .now, zone: TimeZone = .current, fixed: Date? = nil) {
@@ -36,6 +37,11 @@ import Observation
     }
 
     func activate(local: Bool, zone: TimeZone, userInitiated: Bool = false) {
+        if local, let manager, self.zone == zone, !unavailable {
+            refresh()
+            update(manager)
+            return
+        }
         stop()
         self.zone = zone
         unavailable = false
@@ -47,6 +53,7 @@ import Observation
         source.desiredAccuracy = kCLLocationAccuracyReduced
         source.delegate = self
         if source.authorizationStatus == .notDetermined && userInitiated {
+            awaitingPermission = true
             source.requestWhenInUseAuthorization()
         } else {
             update(source)
@@ -58,6 +65,7 @@ import Observation
         manager?.stopUpdatingLocation()
         manager = nil
         requesting = false
+        awaitingPermission = false
         place = nil
     }
 
@@ -67,6 +75,8 @@ import Observation
     }
 
     private func update(_ source: CLLocationManager) {
+        if awaitingPermission && source.authorizationStatus == .notDetermined { return }
+        awaitingPermission = false
         switch source.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
             guard !requesting && place == nil else { return }

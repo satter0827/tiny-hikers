@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HikersCore
 
 extension Motif {
     var grounded: Bool {
@@ -26,15 +27,17 @@ struct SkyLayout: Equatable {
         guard !available.isEmpty else { sunRoom = .zero; ornament = nil; return }
         let above = CGRect(
             x: available.minX, y: available.minY, width: available.width,
-            height: max(0, photo.minY - available.minY))
+            height: max(0, min(available.maxY, photo.minY) - available.minY))
         let below = CGRect(
-            x: available.minX, y: photo.maxY, width: available.width,
-            height: max(0, available.maxY - photo.maxY))
+            x: available.minX, y: max(available.minY, photo.maxY), width: available.width,
+            height: max(0, available.maxY - max(available.minY, photo.maxY)))
         let left = CGRect(
-            x: available.minX, y: available.minY, width: max(0, photo.minX - available.minX),
+            x: available.minX, y: available.minY,
+            width: max(0, min(available.maxX, photo.minX) - available.minX),
             height: available.height)
         let right = CGRect(
-            x: photo.maxX, y: available.minY, width: max(0, available.maxX - photo.maxX),
+            x: max(available.minX, photo.maxX), y: available.minY,
+            width: max(0, available.maxX - max(available.minX, photo.maxX)),
             height: available.height)
         let gap = [below, above, left, right].max { min($0.width, $0.height) < min($1.width, $1.height) }!
         let short = min(size.width, size.height)
@@ -99,6 +102,12 @@ private struct Palette {
 }
 
 struct Landscape: Equatable {
+    static func time(at tick: Int) -> Double {
+        let framesPerSecond = 12
+        let stride = max(1, Simulation.frequency / framesPerSecond)
+        return Double(tick / stride * stride) / Double(Simulation.frequency)
+    }
+
     struct Touch: Equatable {
         let point: CGPoint
         let age: Double
@@ -140,8 +149,16 @@ struct Landscape: Equatable {
         let center = CGPoint(x: mark.midX, y: y)
         let transition = day.festival == nil ? day.transition : 0
         let alpha = layout.opening ? 1.0 : 0.64
-        c.stamp(day.motif, at: center, size: mark.width, alpha: alpha * (1 - transition))
-        if transition > 0 { c.stamp(day.next, at: center, size: mark.width, alpha: alpha * transition) }
+        if transition > 0 && mark.width >= 50 {
+            // Leave a separate patch for next month's first sign, keeping both silhouettes legible.
+            let preview = mark.width * (0.30 + 0.2 * transition)
+            let main = mark.width - preview
+            c.stamp(day.motif, at: CGPoint(x: center.x - preview / 2, y: y), size: main, alpha: alpha)
+            c.stamp(
+                day.next, at: CGPoint(x: center.x + main / 2, y: y), size: preview, alpha: alpha * transition)
+        } else {
+            c.stamp(day.motif, at: center, size: mark.width, alpha: alpha)
+        }
         if layout.opening && !quiet {
             if let nearby {
                 sparkle(c, center: center, radius: mark.width * (0.52 + nearby * 0.38), alpha: 1 - nearby)
