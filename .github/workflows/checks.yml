@@ -20,3 +20,5 @@ jobs:
           persist-credentials: false
       - name: Check documentation and configuration
         run: ruby scripts/check_docs.rb
+      - name: Test requirement checks
+        run: ruby scripts/test_check_docs.rb

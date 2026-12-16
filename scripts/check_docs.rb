@@ -8,7 +8,6 @@ require "psych"
 ROOT = File.expand_path("..", __dir__)
 SPECS = "docs/specifications"
 REQUIREMENTS = "#{SPECS}/requirements.md"
-VERIFICATION = "#{SPECS}/verification.md"
 LOG = "docs/engineering-log"
 SPEC_SECTIONS = %w[目的 対象範囲 仕様 検証方法 関連文書].freeze
 REQUIRED = {
@@ -25,7 +24,7 @@ REQUIRED = {
 end).freeze
 CONFIG = %w[LICENSE .github/workflows/checks.yml .github/dependabot.yml
             .github/pull_request_template.md .editorconfig .gitattributes .gitignore].freeze
-ID = /\b(?:NFR|FR)-\d{3}\b/
+ID = /(?<![A-Za-z0-9_])(?:NFR|FR)-\d{3}(?![A-Za-z0-9_])/
 PRIVATE_FILE = %r{
   (?:\A|/)(?:private|local|fixtures-private)/ |
   (?:\A|/)(?:\.env(?!\.example\z)(?:\..*)?|concept\.md|concept-prompt\.txt|
@@ -51,11 +50,9 @@ def markdown_lines(content)
   end.compact
 end
 
-def anchors(lines)
-  lines.map do |line, _|
-    title = line[/\A\#{1,6} +(.+)/, 1]
-    title.strip.downcase.gsub(/[^\p{L}\p{M}\p{N}_ -]/, "").tr(" ", "-") if title
-  end.compact
+def anchor(line)
+  title = line[/\A\#{1,6} +(.+)/, 1]
+  title.strip.downcase.gsub(/[^\p{L}\p{M}\p{N}_ -]/, "").tr(" ", "-") if title
 end
 
 def check_log(path, lines, errors)
@@ -86,29 +83,83 @@ def check_links(path, line, number, files, headings, errors)
   end
 end
 
-def check_requirements(docs, errors)
-  rows = docs.fetch(REQUIREMENTS, []).select { |line, _| line.match?(/\A\|\s*#{ID}\s*\|/) }
-  ids = rows.map { |line, _| line[ID] }
-  errors << "#{REQUIREMENTS}: empty requirement table" if ids.empty?
-  tests = docs.fetch(VERIFICATION, []).map(&:first).select { |l| l.start_with?("**対象要件**") }
-  covered = tests.join("\n").scan(ID)
-  rows.each do |line, number|
-    id = line[ID]
-    errors << "#{REQUIREMENTS}:#{number}: duplicate #{id}" if ids.count(id) > 1
-    errors << "#{VERIFICATION}: no test for #{id}" unless covered.include?(id)
-    next if line.match?(/\]\((?:architecture|experience)\.md#/) && line.include?("](verification.md#")
+# Match each row to its own sections, even when two requirements share one section.
+def requirement_sections(docs)
+  sections = {}
+  %w[experience architecture verification].each do |name|
+    section = nil
+    docs.fetch("#{SPECS}/#{name}.md", []).each do |line, number|
+      if line.start_with?("#")
+        section = nil
+        next unless line.start_with?("### ")
 
-    errors << "#{REQUIREMENTS}:#{number}: missing design or verification link for #{id}"
-  end
-  docs.each do |path, lines|
-    lines.each do |line, number|
-      line.scan(ID).each do |id|
-        errors << "#{path}:#{number}: undefined #{id}" unless ids.include?(id)
+        key = "#{name}.md##{anchor(line)}"
+        section = sections[key] = { number: number, ids: [], kind: name == "verification" ? "test" : "design" }
+      elsif section && line.start_with?("**対象要件**")
+        section[:ids].concat(line.scan(ID))
       end
     end
   end
+  sections
 end
 
+def valid_state?(state, id, docs)
+  return true if state == "計画中"
+
+  evidence = state[/\A\[(?:実装済み|検証済み|保留)\]\(([^)]+)\)\z/, 1]
+  return false unless evidence
+
+  return true if evidence.match?(%r{\Ahttps://github\.com/satter0827/tiny-hikers/pull/[1-9]\d*(?:#.+)?\z})
+
+  log = evidence[%r{\A\.\./engineering-log/(\d{4}-\d{2}-\d{2}-[^/]+\.md)(?:#.+)?\z}, 1]
+  log && docs.fetch("#{LOG}/#{log}", []).any? { |line, _| line.scan(ID).include?(id) }
+end
+
+def check_requirements(docs, errors)
+  sections = requirement_sections(docs)
+  entries = {}
+  rows = docs.fetch(REQUIREMENTS, []).drop_while { |line, _| line != "## 仕様" }
+  rows.drop(1).each do |line, number|
+    break if line.start_with?("## ")
+    next unless line.start_with?("|")
+    next if line.start_with?("| ID |", "|---")
+
+    cells = line.split("|").drop(1).map(&:strip)
+    id, title, state, design, test = cells
+    location = "#{REQUIREMENTS}:#{number}"
+    unless cells.size == 5 && id.match?(/\A#{ID}\z/) && !title.empty?
+      errors << "#{location}: expected ID, requirement, status, design and verification"
+      next
+    end
+    errors << "#{location}: duplicate #{id}" if entries.key?(id)
+    errors << "#{location}: invalid status or missing evidence for #{id}" unless valid_state?(state, id, docs)
+
+    entries[id] = ["#{location}  #{id}  #{title}  #{state}"]
+    { "design" => design, "test" => test }.each do |kind, link|
+      target = link[/\A\[[^\]]+\]\(([^)]+)\)\z/, 1]
+      section = sections[target]
+      if section && section[:kind] == kind && section[:ids].include?(id)
+        file, heading = target.split("#", 2)
+        entries[id] << "#{SPECS}/#{file}:#{section[:number]}  #{heading}"
+      else
+        errors << "#{location}: no #{kind} for #{id} at linked section"
+      end
+    end
+  end
+  errors << "#{REQUIREMENTS}: empty requirement table" if entries.empty?
+  docs.each do |path, lines|
+    lines.each do |line, number|
+      line.scan(ID).each do |id|
+        errors << "#{path}:#{number}: undefined #{id}" unless entries.key?(id)
+      end
+    end
+  end
+  entries
+end
+
+return unless $PROGRAM_NAME == __FILE__
+
+abort "Usage: ruby scripts/check_docs.rb [requirement-ID]" if ARGV.size > 1
 Dir.chdir(ROOT)
 list, status = Open3.capture2("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 abort "Unable to enumerate repository files." unless status.success?
@@ -156,10 +207,20 @@ files.each_key do |path|
   check_log(path, lines, errors) if path.start_with?("#{LOG}/") && path != "#{LOG}/README.md"
 end
 
-headings = docs.transform_values { |lines| anchors(lines) }
+headings = docs.transform_values { |lines| lines.map { |line, _| anchor(line) }.compact }
+log_index = docs.fetch("#{LOG}/README.md", []).map(&:first)
 docs.each do |path, lines|
   lines.each { |line, number| check_links(path, line, number, files, headings, errors) }
+  next unless path.start_with?("#{LOG}/") && path != "#{LOG}/README.md"
+
+  link = "](#{File.basename(path)})"
+  errors << "#{path}: missing entry in log index" unless log_index.any? { |row| row.include?(link) }
 end
-check_requirements(docs, errors)
+entries = check_requirements(docs, errors)
 abort errors.join("\n") unless errors.empty?
+if ARGV.first
+  entry = entries[ARGV.first]
+  abort "Unknown requirement. Choose from #{entries.keys.join(', ')}." unless entry
+  puts entry
+end
 puts "Documentation checks passed."
