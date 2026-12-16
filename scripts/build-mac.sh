@@ -7,6 +7,8 @@ bin=$(swift build -c "$configuration" --show-bin-path)
 app="build/Tiny Hikers.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/TinyHikersPreview" "$app/Contents/MacOS/TinyHikersPreview"
+mkdir -p "$app/Contents/Resources"
+ditto "$bin/TinyHikers_HikersRendering.bundle" "$app/Contents/Resources/TinyHikers_HikersRendering.bundle"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

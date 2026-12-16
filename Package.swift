@@ -13,7 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "HikersCore"),
-        .target(name: "HikersRendering", dependencies: ["HikersCore"]),
+        .target(name: "HikersRendering", dependencies: ["HikersCore"], resources: [.process("Resources")]),
         .target(name: "HikersMedia", dependencies: ["HikersRendering", "HikersCore"]),
         .target(name: "HikersUI", dependencies: ["HikersMedia", "HikersRendering", "HikersCore"]),
         .executableTarget(

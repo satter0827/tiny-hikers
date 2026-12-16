@@ -2,28 +2,27 @@
 
 ## 目的
 
-自分の写真が小さな登山隊の舞台になる楽しさを、写真を1枚選ぶだけで味わえるようにする。
-最初の対象は、ペットの写真を撮り、家族や友人と共有するiPhone利用者とする。
+ペットやおやつの写真を、小さな隊員たちが暮らす遊び場にする。指先でちょっかいを出して、思いがけない瞬間を家族や友人に見せられるようにする。
 
 ## 対象範囲
 
-初版は静止画1枚、登山隊1組、3種類の芝居、約8秒の動画と記念写真を扱う。
-食べ物や日用品も対象とする。アカウント登録、投稿サービス、定期的なステージ配信、外部の画像生成APIは導入しない。
-
-販売方式は買い切りとする。300円は[購入動機の検証](verification.md#購入動機)に用いる仮価格で、販売実績はない。
-山の名前の入力や隊員の着せ替えは初版の対象外とする。
+iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人、道具0〜24個を扱う。
+初回は猫の見本を使う。アカウント登録、投稿サービス、外部の画像生成API、定期的なコンテンツ配信は設けない。
+販売方式は買い切りとする。300円は[購入動機の検証](verification.md#購入動機)に用いる仮価格とする。
 
 ## 仕様
 
 | ID | 達成したいこと | 状態 | 設計 | 検証条件 |
 |---|---|---|---|---|
-| FR-001 | 静止画を1枚選び、設定なしで登山を始められる | [実装済み](../engineering-log/2026-12-16-review.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
-| FR-002 | 登る被写体を抽出し、候補が複数あれば選び直せる | [実装済み](../engineering-log/2026-12-16-review.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
-| FR-003 | 形に沿った経路を作り、山頂の指定や一筆で修正できる | [実装済み](../engineering-log/2026-12-16-review.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
-| FR-004 | 3人が地形に応じた芝居を一つ見せ、全員で記念撮影する | [実装済み](../engineering-log/2026-12-16-review.md) | [登山の演出](experience.md#登山の演出) | [登山の再生](verification.md#登山の再生) |
-| FR-005 | 動画と記念写真をそれぞれ保存・共有できる | [実装済み](../engineering-log/2026-12-16-review.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
-| NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
-| NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
+| FR-001 | 起動時から遊べて、自分の写真に隊員を移せる | [実装済み](../engineering-log/2026-12-16-playground.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
+| FR-002 | 複数の被写体の上側の輪郭を同時に使える | [実装済み](../engineering-log/2026-12-16-playground.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
+| FR-003 | 足場を描き足したり、1本ずつ消したりできる | [実装済み](../engineering-log/2026-12-16-playground.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
+| FR-004 | 隊員が歩く、休む、遊ぶなどの行動を自分で選び続ける | [実装済み](../engineering-log/2026-12-16-playground.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
+| FR-005 | 撮影時点から最大8秒さかのぼり、動画や好きなコマを保存・共有できる | [実装済み](../engineering-log/2026-12-16-playground.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
+| FR-006 | 隊員や道具を追加し、つまんで動かし、しまえる | [実装済み](../engineering-log/2026-12-16-playground.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
+| FR-007 | 再起動後に前回の写真と配置から再開できる | [実装済み](../engineering-log/2026-12-16-playground.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
+| NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-playground.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
+| NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 
 ## 検証方法
 

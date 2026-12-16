@@ -43,10 +43,12 @@ package struct ExportFiles: Sendable {
 }
 
 public struct Export: Sendable {
-    public let scene: ExpeditionRenderer
+    public let scene: SceneRenderer
     let maximumSide: Int
-    public init(_ scene: ExpeditionRenderer, maximumSide: Int = Photo.maximumSide) {
+    let frames: [Frame]
+    public init(_ scene: SceneRenderer, frames: [Frame], maximumSide: Int = Photo.maximumSide) {
         self.scene = scene
+        self.frames = frames
         self.maximumSide = min(Photo.maximumSide, max(16, maximumSide))
     }
 
@@ -58,15 +60,19 @@ public struct Export: Sendable {
     }
 
     public func write(
-        _ kind: Output, to destination: URL, sound: Bool = true, frame: Int = Playback.count - 1
+        _ kind: Output, to destination: URL, sound: Bool = true, frame: Int? = nil
     ) async throws {
         try Task.checkCancellation()
+        guard !frames.isEmpty else { throw MediaError.encode }
         let directory = try ExportFiles.current.createDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("Summit." + kind.suffix)
         switch kind {
         case .photo:
-            guard let image = scene.bitmap(frame: frame, width: Int(size.width), height: Int(size.height)),
+            guard
+                let image = scene.bitmap(
+                    frame: frames[min(frames.count - 1, max(0, frame ?? frames.count - 1))],
+                    width: Int(size.width), height: Int(size.height)),
                 let target = CGImageDestinationCreateWithURL(
                     file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw MediaError.encode }
@@ -78,7 +84,7 @@ public struct Export: Sendable {
             try await render(to: movie)
             if sound {
                 let audio = directory.appendingPathComponent("effects.m4a")
-                try Effects.write(scene.plan, to: audio)
+                try Effects.write(frames.map(\.impact), to: audio)
                 try await combine(movie: movie, audio: audio, to: file)
             }
         }
@@ -110,7 +116,7 @@ public struct Export: Sendable {
         writer.startSession(atSourceTime: .zero)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         guard let pool = adaptor.pixelBufferPool else { throw MediaError.encode }
-        for frame in 0..<Playback.count {
+        for frame in 0..<frames.count {
             try Task.checkCancellation()
             while !input.isReadyForMoreMediaData {
                 guard writer.status == .writing else { throw writer.error ?? MediaError.encode }
@@ -122,13 +128,13 @@ public struct Export: Sendable {
                     let buffer = result
                 else { throw MediaError.encode }
                 try draw(frame: frame, buffer: buffer)
-                let time = CMTime(value: Int64(frame), timescale: Int32(Playback.fps))
+                let time = CMTime(value: Int64(frame), timescale: Int32(Recording.fps))
                 guard adaptor.append(buffer, withPresentationTime: time) else {
                     throw writer.error ?? MediaError.encode
                 }
             }
         }
-        writer.endSession(atSourceTime: Self.duration)
+        writer.endSession(atSourceTime: duration)
         input.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MediaError.encode }
@@ -146,10 +152,10 @@ public struct Export: Sendable {
         else { throw MediaError.encode }
         c.translateBy(x: 0, y: size.height)
         c.scaleBy(x: 1, y: -1)
-        scene.draw(frame: frame, in: c, size: size)
+        scene.draw(frame: frames[frame], in: c, size: size)
     }
 
-    static let duration = CMTime(value: Int64(Playback.count), timescale: Int32(Playback.fps))
+    var duration: CMTime { CMTime(value: Int64(frames.count), timescale: Int32(Recording.fps)) }
 
     private func combine(movie: URL, audio: URL, to file: URL) async throws {
         try Task.checkCancellation()
@@ -161,7 +167,7 @@ public struct Export: Sendable {
                     withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { throw MediaError.encode }
             try output.insertTimeRange(
-                CMTimeRange(start: .zero, duration: Self.duration), of: track, at: .zero)
+                CMTimeRange(start: .zero, duration: duration), of: track, at: .zero)
         }
         guard
             let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)

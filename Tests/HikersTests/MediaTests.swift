@@ -49,15 +49,6 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
 }
 
 @Test func unavailableVisionRequiresAContinuousRidge() throws {
-    for mountain in Mountain.allCases {
-        let image = ExpeditionRenderer(mountain).background
-        let ridge = try #require(Photo.contrastRidge(image))
-        let trail = try #require(ridge.route(for: 1, aspect: Double(image.width) / Double(image.height)))
-        let onRidge = trail.points.filter {
-            abs($0.y * 900 - mountain.route.height($0.x * 1000)) < 25
-        }
-        #expect(Double(onRidge.count) >= 0.90 * Double(trail.points.count))
-    }
     let blank = try #require(
         CGContext(
             data: nil, width: 240, height: 160, bitsPerComponent: 8, bytesPerRow: 0,
@@ -77,14 +68,15 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
 @Test func decodeAndProtectOriginal() async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let image = try #require(ExpeditionRenderer(.cat).bitmap(frame: 0, width: 480))
+    let image = try #require(
+        Artwork.background(.cat).cropping(to: CGRect(x: 0, y: 0, width: 480, height: 432)))
     let data = try jpeg(image, orientation: 6)
     let photo = try await Photo.load(data)
     #expect(photo.image.width == 432 && photo.image.height == 480)
-    let trail = try #require(Trail([CGPoint(x: 0.1, y: 0.7), CGPoint(x: 0.8, y: 0.3)], aspect: photo.aspect))
-    let scene = ExpeditionRenderer(photo: photo.image, plan: Expedition(trail: trail))
+    let scene = SceneRenderer(photo.image)
+    let frames = recording(.flan, count: 12)
     let output = dir.appendingPathComponent("summit.jpg")
-    let exporter = Export(scene)
+    let exporter = Export(scene, frames: frames)
     try await exporter.write(.photo, to: output)
     let source = try #require(CGImageSourceCreateWithURL(output as CFURL, nil))
     let result = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
@@ -93,7 +85,7 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
     #expect(properties[kCGImagePropertyGPSDictionary as String] == nil)
     let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
     #expect(tiff?[kCGImagePropertyTIFFModel as String] == nil)
-    let still = try #require(scene.bitmap(frame: Playback.count - 1, width: 432))
+    let still = try #require(scene.bitmap(frame: frames.last!, width: 432, height: 480))
     #expect(try difference(still, result) < 4)
     let original = dir.appendingPathComponent("source.jpg")
     try data.write(to: original)
@@ -107,17 +99,18 @@ func movieRoundTrip(sound: Bool) async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = dir.appendingPathComponent("summit.mp4")
-    let scene = ExpeditionRenderer(sound ? .cat : .ice)
-    try await Export(scene, maximumSide: 400).write(.video, to: file, sound: sound)
+    let scene = SceneRenderer(Artwork.background(.dogs))
+    let frames = recording(.dogs, count: sound ? 240 : 9)
+    try await Export(scene, frames: frames, maximumSide: 400).write(.video, to: file, sound: sound)
     let asset = AVURLAsset(url: file)
     let duration = try await asset.load(.duration)
-    #expect(abs(duration.seconds - 8) < 0.001)
+    #expect(abs(duration.seconds - Double(frames.count) / 30) < 0.001)
     let audio = try await asset.loadTracks(withMediaType: .audio)
     #expect(audio.count == (sound ? 1 : 0))
     let tracks = try await asset.loadTracks(withMediaType: .video)
     let track = try #require(tracks.first)
     let size = try await track.load(.naturalSize)
-    #expect(size == CGSize(width: 400, height: 360))
+    #expect(size == CGSize(width: 184, height: 400))
     let reader = try AVAssetReader(asset: asset)
     let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
     reader.add(output)
@@ -129,14 +122,14 @@ func movieRoundTrip(sound: Bool) async throws {
         #expect(CMSampleBufferGetPresentationTimeStamp(sample) == CMTime(value: Int64(count), timescale: 30))
         count += CMSampleBufferGetNumSamples(sample)
     }
-    #expect(count == Playback.count)
+    #expect(count == frames.count)
     #expect(reader.status == .completed)
     let generator = AVAssetImageGenerator(asset: asset)
     generator.requestedTimeToleranceBefore = .zero
     generator.requestedTimeToleranceAfter = .zero
-    for frame in [0, 120, 239] {
+    for frame in [0, frames.count / 2, frames.count - 1] {
         let decoded = try await generator.image(at: CMTime(value: Int64(frame), timescale: 30)).image
-        let expected = try #require(scene.bitmap(frame: frame, width: 400))
+        let expected = try #require(scene.bitmap(frame: frames[frame], width: 184, height: 400))
         #expect(try difference(decoded, expected) < 8)
     }
 }
@@ -145,11 +138,9 @@ func movieRoundTrip(sound: Bool) async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
     let image = try #require(
-        ExpeditionRenderer(.ice).background.cropping(to: CGRect(x: 120, y: 50, width: 317, height: 501)))
-    let trail = try #require(
-        Trail([CGPoint(x: 0.8, y: 0.67), CGPoint(x: 0.2, y: 0.29)], aspect: 317.0 / 501))
-    let scene = ExpeditionRenderer(photo: image, plan: Expedition(trail: trail))
-    let exporter = Export(scene)
+        Artwork.background(.flan).cropping(to: CGRect(x: 120, y: 50, width: 317, height: 501)))
+    let scene = SceneRenderer(image)
+    let exporter = Export(scene, frames: recording(.flan, count: 10))
     let jpg = dir.appendingPathComponent("portrait.jpg")
     let mp4 = dir.appendingPathComponent("portrait.mp4")
     try await exporter.write(.photo, to: jpg)
@@ -159,8 +150,8 @@ func movieRoundTrip(sound: Bool) async throws {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: mp4))
     generator.requestedTimeToleranceBefore = .zero
     generator.requestedTimeToleranceAfter = .zero
-    let (last, actual) = try await generator.image(at: CMTime(value: 239, timescale: 30))
-    #expect(actual == CMTime(value: 239, timescale: 30))
+    let (last, actual) = try await generator.image(at: CMTime(value: 9, timescale: 30))
+    #expect(actual == CMTime(value: 9, timescale: 30))
     #expect(last.width == still.width && last.height == still.height)
     #expect(last.width == 318 && last.height == 502)
     let error = try difference(last, still)
@@ -190,8 +181,47 @@ func movieRoundTrip(sound: Bool) async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = dir.appendingPathComponent("cancel.mp4")
-    let job = Task { try await Export(ExpeditionRenderer(.pudding)).write(.video, to: file) }
+    let job = Task {
+        try await Export(SceneRenderer(Artwork.background(.flan)), frames: recording(.flan, count: 4)).write(
+            .video, to: file)
+    }
     job.cancel()
     await #expect(throws: CancellationError.self) { try await job.value }
     #expect(!FileManager.default.fileExists(atPath: file.path))
+}
+
+@Test func persistentWorldReusesImageAndSurvivesInterruptions() throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    var world = World(
+        image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs), sound: true)
+    try store.write(world)
+    let file = store.file(world.state.id)
+    let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    world.state.game.step()
+    world.state.game.grab(world.state.game.actors.last!.id)
+    world.state.game.drag(to: CGPoint(x: 180, y: 185), velocity: .zero)
+    try store.write(world)
+    let loaded = try store.read()
+    #expect(loaded.state.sound)
+    #expect(loaded.state.game.tick == 1)
+    #expect(loaded.state.game.grabbed == nil)
+    #expect(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == date)
+    try store.write(World(sample: .cat))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    #expect(try store.read().state.sample == .cat)
+    try Data([0]).write(to: store.manifest)
+    #expect(throws: (any Error).self) { try store.read() }
+}
+
+@Test func fallbackFindsCleanEdges() throws {
+    let c = try #require(
+        CGContext(
+            data: nil, width: 180, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    c.setFillColor(CGColor(gray: 1, alpha: 1))
+    c.fill(CGRect(x: 0, y: 0, width: 180, height: 90))
+    let image = try #require(c.makeImage())
+    #expect(Photo.contrastRidge(image)?.paths(aspect: 1).count == 1)
 }

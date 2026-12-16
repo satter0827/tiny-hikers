@@ -1,188 +1,203 @@
+import CoreGraphics
 import Foundation
 import HikersCore
 import HikersMedia
 import HikersRendering
+import Observation
 
-enum EditTool: String, CaseIterable {
-    case subject = "登るもの"
-    case summit = "山頂"
-    case trace = "道を描く"
+struct Camera: Equatable {
+    var zoom = 1.0
+    var offset = CGSize.zero
+    var full = false
 
-    var instruction: String {
-        switch self {
-        case .subject: "登ってほしいものをタップしてください。"
-        case .summit: "旗を立てたい場所をタップしてください。"
-        case .trace: "出発地点から山頂まで、一筆でなぞってください。"
+    func fitted(to size: CGSize, in area: CGSize, path: Ridge?) -> Camera {
+        guard !full, zoom == 1, offset == .zero, let path, area.width > 0, area.height > 0 else {
+            return self
         }
+        let scale = rect(size, in: area).width / size.width
+        let desired = 44.0 / Kind.red.height
+        guard scale < desired else { return self }
+        let point = path.at((path.left + path.right) / 2)
+        let factor = min(6, desired / scale)
+        return Camera(
+            zoom: factor,
+            offset: CGSize(
+                width: (size.width / 2 - point.x) * scale * factor,
+                height: (size.height / 2 - point.y + 32) * scale * factor))
+    }
+
+    func rect(_ size: CGSize, in area: CGSize) -> CGRect {
+        let sx = area.width / size.width, sy = area.height / size.height
+        let fit = min(sx, sy), fill = max(sx, sy)
+        let scale = full ? fit : (fill < fit * 1.22 ? fill : fit) * zoom
+        let w = size.width * scale, h = size.height * scale
+        func center(_ space: Double, _ shift: Double) -> Double {
+            space > 0 ? space / 2 : (space / 2 + shift).bounded(space, 0)
+        }
+        return CGRect(
+            x: center(area.width - w, offset.width), y: center(area.height - h, offset.height), width: w,
+            height: h)
+    }
+    static func map(_ point: CGPoint, in rect: CGRect, to size: CGSize) -> CGPoint {
+        CGPoint(
+            x: (point.x - rect.minX) * size.width / rect.width,
+            y: (point.y - rect.minY) * size.height / rect.height)
     }
 }
 
-struct Project {
-    let photo: Photo
-    let sample: Mountain?
+struct Draft {
+    let image: CGImage
     let original: URL?
-    var subject: UInt8?
-    private(set) var renderer: ExpeditionRenderer?
-    private(set) var performance: Performance?
-    var trail: Trail? { renderer?.plan.trail }
-
-    init(sample: Mountain) {
-        let scene = ExpeditionRenderer(sample)
-        self.sample = sample
-        original = nil
-        photo = Photo(image: scene.background, subjects: nil)
-        renderer = scene
-        performance = scene.plan.performance
-    }
-
-    init(photo: Photo, original: URL? = nil) {
-        self.original = original
-        sample = nil
-        self.photo = photo
-        guard let subjects = photo.subjects else { return }
-        for id in subjects.candidates {
-            if let path = subjects.route(for: id, aspect: photo.aspect) {
-                subject = id
-                setTrail(path)
-                break
-            }
+    var paths: [Ridge]
+    var replacing: Bool
+    var erase = false
+    var stroke = [CGPoint]()
+    var invalid = false
+    mutating func finish() {
+        defer { stroke = [] }
+        if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
+            paths.remove(at: hit.index)
+            invalid = false
+        } else if !erase, let path = Ridge(stroke) {
+            paths.append(path); invalid = false
+        } else {
+            invalid = true
         }
-    }
-
-    mutating func setTrail(_ path: Trail, performance: Performance? = nil) {
-        self.performance = performance
-        renderer = ExpeditionRenderer(
-            photo: photo.image, plan: Expedition(trail: path, performance: performance))
-    }
-
-    var tools: [EditTool] {
-        var options: [EditTool] = []
-        if let subjects = photo.subjects, subjects.candidates.count > 1 { options.append(.subject) }
-        if subject != nil || sample != nil { options.append(.summit) }
-        return options + [.trace]
-    }
-
-    mutating func change(_ tool: EditTool, points: [CGPoint]) -> Bool {
-        guard let goal = points.last else { return false }
-        var id = subject
-        let path: Trail?
-        switch tool {
-        case .trace:
-            path = Trail(points, aspect: photo.aspect)
-        case .subject:
-            guard let map = photo.subjects, let selected = map.subject(at: goal) else { return false }
-            id = selected
-            path = map.route(for: selected, aspect: photo.aspect)
-        case .summit:
-            if let id, let map = photo.subjects {
-                path = map.route(for: id, aspect: photo.aspect, goal: goal)
-            } else if let sample {
-                let ridge = sample.route
-                let x = min(925, max(75, Int(goal.x * 1000)))
-                let start = x >= 500 ? 75 : 925
-                let line = stride(from: start, through: x, by: start < x ? 2 : -2).map {
-                    CGPoint(x: Double($0) / 1000, y: ridge.height(Double($0)) / 900)
-                }
-                path = Trail(line, aspect: photo.aspect)
-            } else {
-                return false
-            }
-        }
-        guard let path else { return false }
-        setTrail(path)
-        subject = id
-        return true
     }
 }
 
-/// Keep the accepted scene intact until decoding or a manual edit succeeds.
-struct Studio {
-    private(set) var current = Project(sample: .cat)
-    private(set) var draft: Project?
-    private var active = true
-    private var interrupted = false
-    private(set) var revision = 0
-    private(set) var invalidEdit = false
-    var tool: EditTool = .trace {
-        didSet { if tool != oldValue { invalidEdit = false } }
+@MainActor @Observable final class Studio {
+    var world: World
+    var game: Simulation {
+        get { world.state.game }
+        set { world.state.game = newValue }
+        _modify { yield &world.state.game }
     }
-    var playback: Playback
-    var project: Project { draft ?? current }
-    var editing: Bool { draft != nil }
-    var canCommit: Bool { draft?.trail != nil && !invalidEdit }
-    var instruction: String {
-        guard invalidEdit else { return tool.instruction }
-        switch tool {
-        case .subject: return "別の被写体を選ぶか、道を描いてください。"
-        case .summit: return "被写体の上の輪郭に沿って、山頂を選び直してください。"
-        case .trace: return "写真の端から少し離して、長めの線を描いてください。"
+    var paused = false
+    var camera = Camera()
+    var draft: Draft?
+    var clip: [Frame] = []
+    var reviewing: Bool { !clip.isEmpty }
+    var playing = false
+    var index = 0
+    var deleted: Actor?
+    var anchor: CGPoint?
+    var feedback: String?
+    var frozen: Bool { paused || draft != nil || reviewing }
+    private var recording = Recording()
+    private var time: Double?
+    private var remainder = 0.0
+
+    init(_ world: World = World(sample: .cat)) { self.world = world }
+    var size: CGSize {
+        guard let draft else { return game.size }
+        return Terrain.size(aspect: Double(draft.image.width) / Double(draft.image.height))
+    }
+    var frame: Frame { reviewing ? clip[index] : Frame(game) }
+
+    func interrupt() {
+        time = nil; remainder = 0
+        game.release()
+        draft?.stroke = []
+    }
+
+    @discardableResult func advance(now: Double) -> Bool {
+        defer { time = now }
+        guard let time else { return false }
+        guard !frozen || playing else { return false }
+        let rate = playing ? Recording.fps : Simulation.frequency
+        remainder += min(0.1, max(0, now - time)) * Double(rate)
+        var impact = false
+        while remainder >= 1 {
+            remainder -= 1
+            if playing {
+                if index == clip.count - 1 { playing = false; remainder = 0; break }
+                index += 1; impact = impact || frame.impact
+            } else {
+                game.step()
+                recording.record(game)
+                impact = impact || game.impact
+            }
+        }
+        return impact
+    }
+    func capture() {
+        interrupt(); anchor = nil
+        clip = recording.capture(game); index = clip.count - 1
+    }
+    func play() {
+        if index == clip.count - 1 { index = 0 }
+        playing.toggle()
+    }
+    func resume() {
+        playing = false; clip = []; index = 0; interrupt()
+    }
+
+    func choose(_ sample: Backdrop) {
+        replace(World(sample: sample, sound: world.state.sound))
+    }
+
+    private func replace(_ new: World) {
+        resume()
+        world = new
+        camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
+    }
+
+    func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
+        draft = Draft(image: image, original: original, paths: paths, replacing: true)
+        if !paths.isEmpty { commit() }
+    }
+    func edit() {
+        interrupt(); anchor = nil
+        draft = Draft(image: world.image, original: world.state.original, paths: game.paths, replacing: false)
+    }
+    func commit() {
+        guard let draft, !draft.paths.isEmpty else { return }
+        if draft.replacing {
+            var next = Simulation(
+                paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
+            next.moveTeam(from: game)
+            replace(World(image: draft.image, original: draft.original, game: next, sound: world.state.sound))
+        } else {
+            if draft.paths != game.paths {
+                game.edit(draft.paths)
+                deleted = nil
+            }
+            self.draft = nil
         }
     }
 
-    init(now: Double) { playback = Playback(now: now) }
-
-    mutating func accept(_ project: Project, now: Double) {
-        guard project.trail != nil else {
-            edit(project)
+    func place(_ kind: Kind, at point: CGPoint? = nil) {
+        anchor = nil
+        guard game.canAdd(kind) else {
+            feedback = kind.person ? "隊員は12人までです。" : "道具は24個までです。"
             return
         }
-        draft = nil
-        current = project
-        revision += 1
-        playback = Playback(now: now)
-        playback.loops = project.sample != nil
-        interrupted = false
-        invalidEdit = false
-        if !active { interrupt() }
+        if kind == .bridge {
+            if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
+            return
+        }
+        let r = game.paths[0]
+        let step = Double(game.actors.count % 7 + 1) / 8
+        let p = point ?? r.at(r.left + step * r.width)
+        game.add(kind, at: p)
     }
-
-    // Editing and application inactivity may overlap or finish in either order.
-    private mutating func interrupt() {
-        guard playback.playing else { return }
-        interrupted = true
-        playback.seek(playback.frame)
+    func bridgePoint(_ point: CGPoint) {
+        if let anchor {
+            if game.addBridge(from: anchor, to: point) == nil {
+                feedback = "足場の間隔を広げて、もう一度選んでください。"
+            } else {
+                self.anchor = nil
+            }
+        } else {
+            anchor = game.paths.nearest(point)?.point
+        }
     }
-
-    private mutating func restore(now: Double) {
-        guard active, !editing, interrupted else { return }
-        interrupted = false
-        playback.resume(now: now)
+    func putAway(_ id: Int) {
+        if let removed = game.remove(id) { deleted = removed }
     }
-
-    mutating func setActive(_ value: Bool, now: Double) {
-        active = value
-        if active { restore(now: now) } else { interrupt() }
-    }
-
-    mutating func edit(_ new: Project? = nil) {
-        interrupt()
-        draft = new ?? current
-        invalidEdit = false
-        tool = new != nil ? .trace : project.tools[0]
-    }
-
-    @discardableResult
-    mutating func input(_ points: [CGPoint]) -> Bool {
-        guard editing else { return false }
-        invalidEdit = draft?.change(tool, points: points) != true
-        return !invalidEdit
-    }
-
-    mutating func cancel(now: Double) {
-        guard editing else { return }
-        draft = nil
-        invalidEdit = false
-        restore(now: now)
-    }
-
-    mutating func commit(now: Double) {
-        if let draft, canCommit { accept(draft, now: now) }
-    }
-
-    mutating func selectPerformance(_ performance: Performance?, now: Double) {
-        guard let trail = current.trail else { return }
-        var changed = current
-        changed.setTrail(trail, performance: performance)
-        accept(changed, now: now)
+    func undo() {
+        guard let deleted, game.restore(deleted) else { return }
+        self.deleted = nil
     }
 }
