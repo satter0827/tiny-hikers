@@ -59,8 +59,21 @@ public struct WorldStore: Sendable {
     }
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
+    private struct NumberedSave: Decodable {
+        let game: NumberedLayout
+        let id: UUID
+        let original: URL?
+    }
+
     private func savedState() throws -> World.State {
-        try JSONDecoder().decode(World.State.self, from: Data(contentsOf: manifest))
+        let data = try Data(contentsOf: manifest)
+        let decoder = JSONDecoder()
+        do {
+            return try decoder.decode(World.State.self, from: data)
+        } catch {
+            let saved = try decoder.decode(NumberedSave.self, from: data)
+            return World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
+        }
     }
 
     public func read() throws -> World {
@@ -85,7 +98,7 @@ public struct WorldStore: Sendable {
     public func write(_ world: World) throws {
         guard case .photo(let image) = world.background else { return }
         var state = world.state
-        state.game.release()
+        state.game.cancelTouch()
         try validate(state.game, image: image)
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)

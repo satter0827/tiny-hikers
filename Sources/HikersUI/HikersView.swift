@@ -23,6 +23,7 @@ public struct HikersView: View {
     @AppStorage("sound") private var audible = false
     @ViewState private var sound = Sound()
     @ViewState private var tray: Int?
+    @ViewState private var motion = TouchTrace()
     @ViewState private var floating: Kind?
     @ViewState private var location = CGPoint.zero
     @ViewState private var building = false
@@ -161,23 +162,31 @@ public struct HikersView: View {
         let bar: Double = short ? 54 : 74
         let bottom = area.height - bar - safe
         let inspect = studio.reviewing || studio.draft != nil
-        // Keep the whole photo clear of controls in overview, editor and capture.
-        // Leave the default portrait samples edge to edge.
-        let inset = inspect || studio.camera.full || !studio.sampling || short
+        // Include the lowest platform while aiming from the tray. Preserve manual zoom.
+        let placing = tray != nil || building
+        let inset = inspect || placing || studio.camera.full || !studio.sampling || short
         let side = inset ? max(insets.leading, insets.trailing) : 0
         let topEdge = inspect ? insets.top : inset ? max(10, insets.top) + 48 : 0
-        let trayHeight: Double = tray == nil ? 0 : short ? 47 : 63
+        let trayWidth = min(540, area.width - 2 * max(6, side))
+        let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
+        let rows = columns == 4 ? 2.0 : 1.0
+        let trayHeight: Double = tray == nil ? 0 : rows * (short ? 46 : 54) + 1
         let bottomEdge = inspect ? area.height - safe - 124 : inset ? bottom - 26 - trayHeight : area.height
         let viewport = CGSize(width: max(1, area.width - side * 2), height: max(1, bottomEdge - topEdge))
         let camera =
             inspect
             ? Camera(full: true)
-            : studio.camera.fitted(to: studio.size, in: viewport, path: studio.game.paths.first)
+            : studio.camera.fitted(
+                to: studio.size, in: viewport, path: studio.game.paths.first, placing: placing)
         let rect = camera.rect(studio.size, in: viewport).offsetBy(dx: side, dy: topEdge)
+        let bin = CGRect(x: area.width / 2 - 77, y: bottom + 5, width: 154, height: bar - 10)
+        let visible = CGRect(
+            x: side, y: topEdge, width: viewport.width,
+            height: max(1, min(bottomEdge, bottom - trayHeight) - topEdge))
         let field =
             studio.onFrame
             ? Field.opening(in: area, insets: insets)
-            : Field(rect: rect, size: studio.size, bottom: bottom, camera: camera)
+            : Field(rect: rect, size: studio.size, bin: bin, visible: visible, camera: camera)
         return ZStack {
             if studio.onFrame {
                 NightSky()
@@ -216,13 +225,46 @@ public struct HikersView: View {
                         .background(ink, in: Capsule()).padding(.bottom, 10)
                         .accessibilityIdentifier("undo")
                     }
-                    dock(field, bar: bar, side: insets.leading)
+                    dock(field, bar: bar, side: side, columns: columns)
                 }
             }.padding(.bottom, safe).background(alignment: .bottom) { ink.frame(height: safe) }
+            if studio.ropeHint != nil && !inspect {
+                Text("隊員の上にロープを掛ける足場が必要です。")
+                    .font(.subheadline.bold()).padding(12).background(ink, in: Capsule())
+                    .padding(.horizontal, 12).allowsHitTesting(false)
+                    .task(id: studio.ropeHint) {
+                        try? await Task.sleep(for: .seconds(1.6))
+                        if !Task.isCancelled { studio.ropeHint = nil }
+                    }
+            }
             if options { panel(field, area: area) }
             if let floating {
-                sprite(Artwork.image(floating), side: 54).position(x: location.x, y: location.y - 48)
-                    .allowsHitTesting(false)
+                if floating != .balloon && floating != .bridge, field.visible.contains(location),
+                    let foot = studio.game.shadow(below: field.point(location), for: floating)
+                {
+                    Ellipse().fill(.black.opacity(0.45)).overlay(Ellipse().stroke(gold, lineWidth: 2))
+                        .frame(width: 31, height: 8)
+                        .position(
+                            x: field.rect.minX + foot.x * field.scale,
+                            y: field.rect.minY + foot.y * field.scale
+                        )
+                        .allowsHitTesting(false)
+                }
+                Group {
+                    if floating.person {
+                        let actor = studio.game.preview(
+                            floating, feeling: motion.feeling, reserving: studio.deleted)
+                        Canvas { context, size in
+                            context.translateBy(x: size.width / 2, y: size.height)
+                            context.withCGContext { SceneRenderer.preview(actor, in: $0) }
+                        }.frame(width: 72, height: 72)
+                            .shadow(color: .white.opacity(abs(motion.feeling) * 0.7), radius: 5)
+                    } else {
+                        sprite(Artwork.image(floating), side: 54)
+                    }
+                }
+                .position(x: location.x, y: location.y - 48)
+                .allowsHitTesting(false)
             }
         }.frame(width: area.width, height: area.height)
             .coordinateSpace(name: "field")
@@ -400,32 +442,45 @@ public struct HikersView: View {
     }
 
     private func dismissTools() {
-        building = false; studio.anchor = nil; tray = nil; floating = nil
+        building = false; studio.anchor = nil; tray = nil; floating = nil; motion = TouchTrace()
     }
 
-    private func dock(_ field: Field, bar: Double, side: Double) -> some View {
+    private func dock(_ field: Field, bar: Double, side: Double, columns: Int) -> some View {
         VStack(spacing: 0) {
             skyline
             VStack(spacing: 0) {
                 if let tray, studio.game.grabbed == nil {
-                    HStack(spacing: 0) {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible(minimum: 44), spacing: 0), count: columns),
+                        spacing: 0
+                    ) {
                         ForEach(Kind.allCases.filter { $0.person == (tray == 1) }, id: \.self) { kind in
                             sprite(Artwork.image(kind), side: bar < 60 ? 32 : 40)
-                                .frame(maxWidth: .infinity, minHeight: bar < 60 ? 46 : 62)
+                                .frame(maxWidth: .infinity, minHeight: bar < 60 ? 46 : 54)
                                 .contentShape(Rectangle())
                                 .opacity(studio.game.canAdd(kind) ? 1 : 0.45)
                                 .gesture(
                                     DragGesture(minimumDistance: 0, coordinateSpace: .named("field"))
                                         .onChanged { v in
+                                            motion.sample(
+                                                v.location, at: v.time.timeIntervalSinceReferenceDate)
                                             if v.startLocation.distance(to: v.location) > 6 {
                                                 floating = kind; location = v.location
                                             }
                                         }.onEnded { v in
-                                            defer { floating = nil }
+                                            defer { floating = nil; motion = TouchTrace() }
                                             if floating == nil {
-                                                add(kind, at: nil)
-                                            } else if v.location.y < field.bottom - 44 {
-                                                add(kind, at: field.point(v.location))
+                                                add(kind, at: nil, field: field)
+                                            } else if field.visible.contains(v.location)
+                                                && field.rect.contains(v.location)
+                                            {
+                                                motion.sample(
+                                                    v.location, at: v.time.timeIntervalSinceReferenceDate)
+                                                let speed = motion.velocity(scale: field.scale)
+                                                add(
+                                                    kind, at: field.point(v.location), field: field,
+                                                    velocity: speed, feeling: motion.feeling)
                                             }
                                         }
                                 )
@@ -433,7 +488,7 @@ public struct HikersView: View {
                                 .accessibilityIdentifier("add-\(kind.rawValue)").accessibilityAddTraits(
                                     .isButton
                                 )
-                                .accessibilityAction { add(kind, at: nil) }
+                                .accessibilityAction { add(kind, at: nil, field: field) }
                         }
                     }
                     Divider().background(Color.blue.opacity(0.48))
@@ -441,7 +496,7 @@ public struct HikersView: View {
                 if studio.game.grabbed != nil {
                     HStack {
                         sprite(Artwork.icons[11], side: 36); Text("しまう").font(.headline.bold())
-                    }.frame(maxWidth: .infinity, minHeight: bar - 10)
+                    }.frame(width: field.bin.width, height: field.bin.height)
                         .background(overBox ? gold.opacity(0.26) : .clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 14).stroke(
@@ -498,32 +553,49 @@ public struct HikersView: View {
         }.allowsHitTesting(false)
     }
 
-    private func add(_ kind: Kind, at p: CGPoint?) {
+    private func add(
+        _ kind: Kind, at p: CGPoint?, field: Field, velocity: CGPoint = .zero, feeling: Double = 0
+    ) {
         guard studio.game.canAdd(kind) else { studio.place(kind); return }
         if kind == .bridge {
             tray = nil; building = true; studio.anchor = nil
             if let p { studio.bridgePoint(p) }
         } else {
-            studio.place(kind, at: p)
+            studio.place(kind, at: p, viewport: field.viewport, velocity: velocity, feeling: feeling)
         }
         pulse += 1
     }
 
     private var editor: some View {
-        VStack(spacing: 12) {
+        let empty = studio.draft?.paths.isEmpty == true
+        let needsPath = studio.draft?.replacing == true && empty
+        return VStack(spacing: 8) {
+            if needsPath { Text("足場が見つかりません").font(.headline) }
             Text(
                 studio.draft?.invalid == true
                     ? "足場を選ぶか、長めの線を描いてください。"
-                    : (studio.draft?.erase == true ? "消したい足場をタップしてください。" : "歩かせたい場所を横になぞってください。")
+                    : studio.draft?.erase == true ? "消したい足場をタップしてください。" : "歩かせたい場所を横になぞってください。"
             )
             .font(.subheadline.bold())
             HStack {
                 Button("取り消す") { studio.draft = nil }.accessibilityIdentifier("cancel")
-                Button(studio.draft?.erase == true ? "描く" : "消す") { studio.draft?.erase.toggle() }
-                Button("決定") {
-                    studio.commit(); checkpoint()
-                }.disabled(studio.draft?.paths.isEmpty != false)
-                    .accessibilityIdentifier("commit")
+                if needsPath {
+                    #if os(macOS)
+                        Menu("別の写真を選ぶ") {
+                            Button("写真ライブラリ") { photos = true }
+                            Button("ファイルを開く") { files = true }
+                        }
+                    #else
+                        Button("別の写真を選ぶ") { photos = true }
+                    #endif
+                } else {
+                    if !empty {
+                        Button(studio.draft?.erase == true ? "描く" : "消す") { studio.draft?.erase.toggle() }
+                    }
+                    Button("決定") {
+                        studio.commit(); checkpoint()
+                    }.disabled(empty).accessibilityIdentifier("commit")
+                }
             }.buttonStyle(.bordered).controlSize(.large)
         }.padding(10).frame(maxWidth: .infinity).background(ink)
     }
@@ -602,7 +674,7 @@ public struct HikersView: View {
                 let photo = try await Photo.load(data())
                 try Task.checkCancellation()
                 studio.importPhoto(
-                    photo.image, original: original, paths: photo.subjects?.paths(aspect: photo.aspect) ?? [])
+                    photo.image, original: original, paths: photo.paths)
             } catch {
                 if !Task.isCancelled { message = "写真を読み込めませんでした。別の写真を選んでください。" }
             }

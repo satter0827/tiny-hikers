@@ -10,7 +10,8 @@ struct Camera: Equatable {
     var offset = CGSize.zero
     var full = false
 
-    func fitted(to size: CGSize, in area: CGSize, path: Ridge?) -> Camera {
+    func fitted(to size: CGSize, in area: CGSize, path: Ridge?, placing: Bool = false) -> Camera {
+        if placing && self == Camera() { return Camera(full: true) }
         guard !full, zoom == 1, offset == .zero, let path, area.width > 0, area.height > 0 else {
             return self
         }
@@ -57,6 +58,7 @@ struct Draft {
         defer { stroke = [] }
         if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
             paths.remove(at: hit.index)
+            if paths.isEmpty { erase = false }
             invalid = false
         } else if !erase, let path = Ridge(stroke) {
             paths.append(path); invalid = false
@@ -91,6 +93,7 @@ struct Draft {
     var deleted: Actor?
     var anchor: CGPoint?
     var feedback: String?
+    var ropeHint: UUID?
     var frozen: Bool { paused || draft != nil || reviewing }
     private var recording = Recording()
     private var time: Double?
@@ -118,7 +121,7 @@ struct Draft {
 
     func interrupt() {
         time = nil; remainder = 0
-        game.release()
+        game.cancelTouch()
         draft?.stroke = []
     }
 
@@ -181,7 +184,7 @@ struct Draft {
 
     private func replace(_ new: World) {
         resume()
-        world = new; paused = false
+        world = new; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
@@ -216,7 +219,10 @@ struct Draft {
         }
     }
 
-    func place(_ kind: Kind, at point: CGPoint? = nil) {
+    func place(
+        _ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero,
+        feeling: Double = 0
+    ) {
         guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
@@ -227,10 +233,26 @@ struct Draft {
             if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
             return
         }
-        let r = game.paths[0]
+        let view = viewport ?? CGRect(origin: .zero, size: game.size)
         let step = Double(game.actors.count % 7 + 1) / 8
-        let p = point ?? r.at(r.left + step * r.width)
-        game.add(kind, at: p)
+        // A tray tap aims inside the current crop. A direct drag keeps its own position.
+        let foot = game.floors.lazy.compactMap { path -> CGPoint? in
+            let start = max(view.minX, path.left), end = min(view.maxX, path.right)
+            guard start < end else { return nil }
+            let candidate = path.at(start + step * (end - start))
+            return view.contains(candidate) ? candidate : path.points.first(where: view.contains)
+        }.first
+        let top = view.minY + min(kind.height, view.height / 2)
+        let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
+        let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
+        let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
+        if game.drop(
+            kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
+            == nil
+            && kind == .rope
+        {
+            ropeHint = UUID()
+        }
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
@@ -243,12 +265,12 @@ struct Draft {
             anchor = game.paths.nearest(point)?.point
         }
     }
-    func finishDrag(_ id: Int, overDock: Bool, velocity: CGPoint) {
+    func finishDrag(_ id: Int, overDock: Bool, velocity: CGPoint, feeling: Double = 0) {
         guard game.grabbed == id else { return }
         if overDock && !onFrame {
             putAway(id)
-        } else {
-            game.release(velocity: velocity)
+        } else if !game.release(velocity: velocity, feeling: feeling) {
+            ropeHint = UUID()
         }
     }
     func putAway(_ id: Int) {

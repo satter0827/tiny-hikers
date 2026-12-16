@@ -38,17 +38,35 @@ public struct SceneRenderer: Sendable {
         c.interpolationQuality = .none
         c.setShouldAntialias(false)
         // The bridge deck follows the very same curve as a walker's boots.
-        for a in frame.actors where a.span != nil {
+        for a in frame.actors where a.kind == .bridge {
             if let span = a.span { bridge(span, in: c) }
             if a.action == .dangling { draw(a, tick: frame.tick, in: c, quiet: reduceMotion) }
         }
         for a in frame.actors where !a.kind.person && a.kind != .bridge && a.carriedBy == nil {
+            if (a.kind == .rope || a.kind == .seesaw) && a.floor != nil {
+                Fixtures.drawGear(a, c)
+            } else {
+                if let id = a.tether, let owner = frame.actors.first(where: { $0.id == id }) {
+                    Fixtures.line(c, owner.center, a.position, "w", 1)
+                }
+                draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
+            }
+        }
+        for a in frame.actors where a.kind.person && a.visible {
+            Fixtures.rig(a, c)
             draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
         }
-        for a in frame.actors where a.kind.person { draw(a, tick: frame.tick, in: c, quiet: reduceMotion) }
         for a in frame.actors where a.carriedBy != nil {
             draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
         }
+        c.restoreGState()
+    }
+
+    public static func preview(_ actor: Actor, in c: CGContext) {
+        c.saveGState()
+        c.interpolationQuality = .none
+        c.setShouldAntialias(false)
+        draw(actor, tick: 0, in: c, quiet: true)
         c.restoreGState()
     }
 
@@ -75,6 +93,73 @@ public struct SceneRenderer: Sendable {
         }
         if a.kind == .spring && a.effect > 0 && !quiet { h -= sin(a.effect * 26) * 6 }
         if a.kind.person && a.id > 6 { h *= 0.91 + Double(a.id % 4) * 0.045 }
+        if a.peril != nil {
+            pose = 2
+            if case .returning(let trip) = a.peril {
+                if trip.style == .tent { h *= max(0.01, trip.progress) }
+                if trip.style == .climb || trip.style == .rescue {
+                    pose = Int(phase * 7) % 2 == 0 ? 1 : 2
+                }
+                if trip.style == .rebound && !quiet { angle = trip.progress * 4 * .pi }
+            }
+        }
+        if a.kind == .tent {
+            if a.action == .air {
+                h *= 0.43
+            } else if !quiet && a.effect > 0 {
+                h *= 1 + 0.13 * sin(a.effect * 22)
+            }
+        }
+        var hatLift = 0.0
+        var drift = 0.0
+        if a.kind.person {
+            if a.onFinger { pose = 3; h *= 0.78 }
+            if a.reaching { pose = 2 }
+            if !quiet {
+                if a.action == .dangling && !a.onFinger {
+                    drift = (-a.turn * 0.23 * a.facing).bounded(-3, 3)
+                    h += (a.velocity.y / 170).bounded(-3, 3)
+                } else if a.peeking {
+                    angle += 0.3 * a.facing
+                } else if a.action == .idle && a.peril == nil && !a.reaching {
+                    let beat = phase.truncatingRemainder(dividingBy: 3.2)
+                    if beat < 0.62 {
+                        let amount = sin(beat * .pi / 0.62)
+                        switch a.personality.ornament {
+                        case .pom: hatLift = 3 * amount
+                        case .sprout: angle += amount * 0.2 * a.facing
+                        case .feather: h += 5 * amount
+                        case .leaves: pose = 1
+                        case .ribbon: pose = 2
+                        case .goggles: angle -= amount * 0.18 * a.facing
+                        }
+                    }
+                }
+            }
+        }
+        if a.landingImpact > 0 && !quiet {
+            let amount = min(1, a.landingImpact / 640)
+            let t = max(0, 1 - a.effect / Play.landingDuration)
+            h *= 1 - amount * 0.31 * sin(.pi * t)
+            if amount > 0.5 {
+                switch a.kind {
+                case .yellow: pose = 3; h *= 0.78
+                case .green: angle += sin(t * .pi) * a.facing * 0.29
+                default: pose = 2
+                }
+            }
+            if amount > 0.88 { h *= 1 - 0.4 * sin(.pi * t) }
+            if amount > 0.5 {
+                hatLift = sin(.pi * t) * amount * 10
+                c.setFillColor(CGColor(red: 1, green: 0.94, blue: 0.78, alpha: 1 - t))
+                for side in [-1.0, 1.0] {
+                    for d in [18.0, 26, 33] {
+                        let p = a.position.offset(side * (8 + d * t), -d * 0.5 * sin(t * .pi))
+                        c.fill(CGRect(x: p.x, y: p.y, width: 5, height: 4))
+                    }
+                }
+            }
+        }
         let image = Artwork.image(a.kind, pose: pose)
         let w = h * Double(image.width) / Double(image.height)
         c.saveGState()
@@ -96,7 +181,24 @@ public struct SceneRenderer: Sendable {
         c.translateBy(x: 0, y: -h / 2)
         c.rotate(by: angle)
         c.scaleBy(x: a.kind.person ? a.facing : 1, y: -1)
-        c.draw(image, in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+        let bounds = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+        if hatLift > 0 || drift != 0 {
+            let (hat, body) = bounds.divided(atDistance: h * 0.30, from: .maxYEdge)
+            c.saveGState()
+            c.clip(to: body)
+            c.draw(image, in: bounds)
+            c.restoreGState()
+            c.saveGState()
+            c.translateBy(x: drift, y: hatLift)
+            c.clip(to: hat)
+            c.draw(image, in: bounds)
+            c.restoreGState()
+        } else {
+            c.draw(image, in: bounds)
+        }
+        if a.kind.person {
+            Costume.dress(a, pose: pose, bounds: bounds, image: image, lift: hatLift, drift: drift, in: c)
+        }
         if !quiet && a.kind.person {
             if a.action == .sleep {
                 let offset = phase.truncatingRemainder(dividingBy: 1.4) * 14

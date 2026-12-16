@@ -1,6 +1,6 @@
 @preconcurrency import AVFoundation
 import Darwin
-import HikersCore
+@testable import HikersCore
 @testable import HikersMedia
 import HikersRendering
 import ImageIO
@@ -58,13 +58,13 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
     blank.setFillColor(CGColor(gray: 0.5, alpha: 1))
     blank.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
     let image = try #require(blank.makeImage())
-    #expect(Photo.contrastRidge(image) == nil)
+    #expect(Photo.terrain(image).isEmpty)
     blank.setFillColor(CGColor(gray: 0, alpha: 1))
     for start in stride(from: 0, to: 240, by: 40) {
         blank.fill(CGRect(x: start, y: 0, width: 22, height: 80))
     }
     let fragments = try #require(blank.makeImage())
-    #expect(Photo.contrastRidge(fragments) == nil)
+    #expect(Photo.terrain(fragments).isEmpty)
 }
 
 @Test func decodeAndProtectOriginal() async throws {
@@ -204,7 +204,7 @@ func movieRoundTrip(sound: Bool) async throws {
     let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     world.state.game.step()
     world.state.game.grab(world.state.game.actors.last!.id)
-    world.state.game.drag(to: CGPoint(x: 180, y: 185), velocity: .zero)
+    world.state.game.drag(to: CGPoint(x: 180, y: 185))
     try store.write(world)
     let loaded = try store.read()
     #expect(loaded.state.id == world.state.id)
@@ -296,7 +296,7 @@ func movieRoundTrip(sound: Bool) async throws {
     c.setFillColor(CGColor(gray: 1, alpha: 1))
     c.fill(CGRect(x: 0, y: 0, width: 180, height: 90))
     let image = try #require(c.makeImage())
-    #expect(Photo.contrastRidge(image)?.paths(aspect: 1).count == 1)
+    #expect(Photo.terrain(image).count == 1)
 }
 
 @Test func invalidSavedIdentitiesAndUnfinishedDragsAreRejected() throws {
@@ -328,7 +328,7 @@ func movieRoundTrip(sound: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: dir) }
     var world = Simulation(sample: .dogs, seed: 17)
     world.grab(world.actors.last!.id)
-    world.drag(to: CGPoint(x: 180, y: 200), velocity: CGPoint(x: 420, y: 0))
+    world.drag(to: CGPoint(x: 180, y: 200))
     let selected = Frame(world)
     for actor in world.actors { world.remove(actor.id) }
     let last = Frame(world)
@@ -343,4 +343,41 @@ func movieRoundTrip(sound: Bool) async throws {
     let error = try difference(decoded, expected)
     #expect(error < 4)
     #expect(try difference(decoded, later) > error + 1)
+}
+
+@Test func numberedLayoutKeepsThePhotoAndAssignsDistinctHats() throws {
+    // Encoded by 72161be with two red hikers, a tent and their former meeting point.
+    let snapshot = #"""
+        {"game":{"actors":[
+        {"action":"idle","angle":0,"cooldown":0,"effect":0.35,"facing":1,"floor":0,"id":1,"kind":0,"pace":72.57558418375015,"position":[70,300],"target":4,"velocity":[0,0],"wait":0},
+        {"action":"idle","angle":0,"cooldown":0,"effect":0.35,"facing":-1,"floor":0,"id":2,"kind":0,"pace":56.33908194009024,"position":[225,300],"target":4,"velocity":[0,0],"wait":0},
+        {"action":"idle","angle":0,"cooldown":0,"effect":0.35,"facing":-1,"floor":0,"id":3,"kind":4,"pace":58.188265139095,"position":[316,300],"velocity":[0,0],"wait":0},
+        {"action":"idle","angle":0,"cooldown":0,"effect":0.35,"facing":1,"floor":0,"id":4,"kind":8,"pace":68.34195834963332,"position":[30,300],"velocity":[0,0],"wait":0}
+        ],"dragSpeed":[0,0],"held":[],"impact":false,"paths":[{"points":[[25,300],[380,300]]}],"seed":18399784447835434794,"serial":4,"size":[400,866.6666666666666],"tick":0},"id":"00000000-0000-0000-0000-000000001234"}
+        """#
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000001234"))
+    let placeholder = World.State(game: Simulation(sample: .cat), id: id, original: nil)
+    try store.write(World(state: placeholder, image: Artwork.background(.cat)))
+    let photo = try Data(contentsOf: store.file(id))
+    let original = Data(snapshot.utf8)
+    try original.write(to: store.manifest)
+    let world = try store.read()
+    let team = world.state.game.actors
+    #expect(world.state.id == id)
+    #expect(team.map(\.kind) == [.red, .red, .tent])
+    #expect(team.map(\.position.x) == [70, 225, 316])
+    #expect(team[0].personality.ornament != team[1].personality.ornament)
+    #expect(team.allSatisfy { $0.target == nil })
+    #expect(try Data(contentsOf: store.manifest) == original)
+    try store.write(world)
+    #expect(try Data(contentsOf: store.file(id)) == photo)
+    let updated = try JSONDecoder().decode(World.State.self, from: Data(contentsOf: store.manifest))
+    #expect(updated.game.actors == team)
+    #expect(updated.game.serial == 4 && updated.game.isRestorable)
+    try Data(snapshot.replacingOccurrences(of: #""kind":8"#, with: #""kind":99"#).utf8).write(
+        to: store.manifest)
+    #expect(throws: (any Error).self) { try store.read() }
 }
