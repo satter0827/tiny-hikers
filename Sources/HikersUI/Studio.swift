@@ -67,7 +67,14 @@ struct Draft {
 }
 
 @MainActor @Observable final class Studio {
-    var world: World
+    private let store: WorldStore?
+    private(set) var world: World
+    // Keep just the original session, even when moving between several samples.
+    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording)?
+    var sampling: Bool { home != nil }
+    var onFrame: Bool { world.image == nil && draft == nil }
+    var image: CGImage? { draft?.image ?? world.image }
+    var original: URL? { (home?.world ?? world).state.original }
     var game: Simulation {
         get { world.state.game }
         set { world.state.game = newValue }
@@ -93,20 +100,37 @@ struct Draft {
     @ObservationIgnored private var dragTrace: Trace?
     @ObservationIgnored private var lastDelay = -Double.infinity
 
-    init(_ world: World = World(sample: .cat), diagnostics: Diagnostics? = nil) {
-        self.world = world
+    init(store: WorldStore? = nil, diagnostics: Diagnostics? = nil) {
+        self.store = store
         self.diagnostics = diagnostics
         motion = diagnostics.map(Trace.init)
+        if let diagnostics {
+            let trace = Trace(diagnostics)
+            trace.record(.launch, .notice)
+            world = trace.measure("Restore") { (try? store?.read()) ?? World() }
+        } else {
+            world = (try? store?.read()) ?? World()
+        }
     }
 
-    static func start(_ diagnostics: Diagnostics, store: WorldStore?) -> Studio {
-        let trace = Trace(diagnostics)
-        trace.record(.launch, .notice)
-        let world = trace.measure("Restore") {
-            if let store, let restored = try? store.read() { return restored }
-            return World(sample: .cat)
+    func checkpoint(_ trigger: Reason = .world) throws {
+        guard let store, case .photo = world.background else { return }
+        if let trace = operation() {
+            trace.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
+            try trace.measure("Checkpoint") { try store.write(world) }
+        } else {
+            try store.write(world)
         }
-        return Studio(world, diagnostics: diagnostics)
+    }
+
+    func reset() throws {
+        let trace = operation()
+        do { try store?.clear() } catch {
+            trace?.record(.resetFailed, .error, reason: .cleanup, error: error)
+            throw error
+        }
+        home = nil
+        Trace.$current.withValue(trace) { replace(World()) }
     }
 
     private func operation() -> Trace? { diagnostics.map(Trace.init) }
@@ -172,13 +196,14 @@ struct Draft {
                 index += 1; impact = impact || frame.impact
             } else {
                 if let motion { Trace.$current.withValue(motion) { game.step() } } else { game.step() }
-                recording.record(game)
+                if world.image != nil { recording.record(game) }
                 impact = impact || game.impact
             }
         }
         return impact
     }
     func capture() {
+        guard !onFrame, draft == nil else { return }
         interrupt(); anchor = nil
         clip = recording.capture(game); index = clip.count - 1
         operation()?.record(.captured, Evidence(tick: game.tick, count: clip.count))
@@ -192,8 +217,28 @@ struct Draft {
     }
 
     func choose(_ sample: Backdrop) {
-        Trace.$current.withValue(operation()) { replace(World(sample: sample, sound: world.state.sound)) }
+        if home == nil {
+            interrupt()
+            do { try checkpoint() } catch {
+                feedback = Self.saveError
+                return
+            }
+            home = (world, camera, paused, recording)
+        }
+        Trace.$current.withValue(operation()) { replace(World(sample: sample)) }
     }
+
+    func goBack() {
+        guard let home else { return }
+        replace(home.world)
+        operation()?.record(.sampleClosed, Evidence(tick: game.tick))
+        camera = home.camera
+        paused = home.paused
+        recording = home.recording
+        self.home = nil
+    }
+
+    static let saveError = "遊び場を保存できません。空き容量を確認してください。"
 
     private func replace(_ new: World) {
         resume()
@@ -204,22 +249,34 @@ struct Draft {
 
     func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
         draft = Draft(image: image, original: original, paths: paths, replacing: true)
-        if !paths.isEmpty { commit() }
+        if !paths.isEmpty { commit(); draft = nil }
     }
     func edit() {
+        guard let image = world.image else { return }
         operation()?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
         interrupt(); anchor = nil
-        draft = Draft(image: world.image, original: world.state.original, paths: game.paths, replacing: false)
+        draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
     }
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
-        (Trace.current ?? operation())?.record(
-            .committed, Evidence(tick: game.tick, count: draft.paths.count))
+        let trace = Trace.current ?? operation()
         if draft.replacing {
             var next = Simulation(
                 paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
-            next.moveTeam(from: game)
-            replace(World(image: draft.image, original: draft.original, game: next, sound: world.state.sound))
+            next.moveTeam(from: home?.world.state.game ?? game)
+            let photo = World(image: draft.image, original: draft.original, game: next)
+            do {
+                if let trace {
+                    try trace.measure("Checkpoint") { try store?.write(photo) }
+                } else {
+                    try store?.write(photo)
+                }
+            } catch {
+                feedback = Self.saveError
+                return
+            }
+            home = nil
+            replace(photo)
         } else {
             if draft.paths != game.paths {
                 game.edit(draft.paths)
@@ -227,9 +284,11 @@ struct Draft {
             }
             self.draft = nil
         }
+        trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
     func place(_ kind: Kind, at point: CGPoint? = nil) {
+        guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
             operation()?.record(.rejected, .notice, reason: .limit, Evidence(tick: game.tick, kind: kind))
@@ -265,6 +324,7 @@ struct Draft {
         }
     }
     func putAway(_ id: Int) {
+        guard !onFrame else { return }
         let trace = dragTrace ?? operation()
         let before = game
         guard let removed = game.remove(id) else {

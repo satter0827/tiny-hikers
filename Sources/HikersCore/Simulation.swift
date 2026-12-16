@@ -97,6 +97,24 @@ public struct Simulation: Codable, Sendable {
         self.seed = seed
     }
 
+    /// The top edge of the empty print is both the visible border and the only walking surface.
+    public static let printBounds = CGRect(x: 44, y: 124, width: Terrain.baseSide - 88, height: 222)
+
+    public static func onFrame(seed: UInt64 = .random(in: 1...UInt64.max)) -> Simulation {
+        Trace.current?.record(.frameOpened, .notice, Evidence(tick: 0, seed: seed))
+        let edge = Ridge([printBounds.origin, CGPoint(x: printBounds.maxX, y: printBounds.minY)])!
+        var game = Simulation(paths: [edge], aspect: 1, seed: seed)
+        func point(_ fraction: Double) -> CGPoint { edge.at(edge.left + edge.width * fraction) }
+        game.add(.red, at: point(0.16))
+        game.add(.yellow, at: point(0.52))
+        game.add(.green, at: point(0.82))
+        game.actors[0].goal = point(0.39)
+        game.actors[1].goal = point(0.66)
+        game.actors[2].action = .sleep
+        game.actors[2].wait = 3
+        return game
+    }
+
     public init(sample: Backdrop, seed: UInt64 = .random(in: 1...UInt64.max)) {
         self.init(paths: sample.paths, aspect: 852.0 / 1846, seed: seed)
         Trace.current?.record(.sample, .notice, Evidence(tick: tick, sample: sample, seed: seed))

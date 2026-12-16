@@ -6,7 +6,7 @@ import OSLog
 package enum Event: String, Codable, Sendable {
     case launch, active, inactive, background, disappeared, slowUpdate
     case restoreStarted, restoreMissing, restoreFailed, restored
-    case checkpoint, saveFailed, saveRecovered, saved
+    case checkpoint, saveFailed, saveRecovered, saved, cleanupFailed, resetFailed, frameOpened, sampleClosed
     case photoStarted, decoded, visionFallback, visionResult, terrainReady, photoFailed, cancelled
     case exportStarted, exportStep, encoded, delivered, exportFailed, sharePresented, shareDismissed
     case sample, edit, committed, captured, grab, release, tap, call, added, removed, undone, rejected

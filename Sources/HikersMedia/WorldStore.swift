@@ -5,29 +5,42 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public struct World: Sendable {
+    public enum Background: Sendable {
+        case frame
+        case sample(CGImage)
+        case photo(CGImage)
+    }
+
     public struct State: Codable, Sendable {
         public var game: Simulation
-        public var sound: Bool
-        public let sample: Backdrop?
         public let id: UUID
         public let original: URL?
     }
     public var state: State
-    public let image: CGImage
-
-    public init(sample: Backdrop, sound: Bool = false) {
-        self.state = State(
-            game: Simulation(sample: sample), sound: sound, sample: sample, id: UUID(), original: nil)
-        image = Artwork.background(sample)
+    public let background: Background
+    public var image: CGImage? {
+        switch background {
+        case .frame: nil
+        case .sample(let image), .photo(let image): image
+        }
     }
 
-    public init(image: CGImage, original: URL?, game: Simulation, sound: Bool) {
-        self.image = image
-        state = State(game: game, sound: sound, sample: nil, id: UUID(), original: original)
+    public init() {
+        state = State(game: .onFrame(), id: UUID(), original: nil)
+        background = .frame
+    }
+
+    public init(sample: Backdrop) {
+        state = State(game: Simulation(sample: sample), id: UUID(), original: nil)
+        background = .sample(Artwork.background(sample))
+    }
+
+    public init(image: CGImage, original: URL?, game: Simulation) {
+        self.init(state: State(game: game, id: UUID(), original: original), image: image)
     }
 
     init(state: State, image: CGImage) {
-        self.state = state; self.image = image
+        self.state = state; background = .photo(image)
     }
 }
 
@@ -53,16 +66,10 @@ public struct WorldStore: Sendable {
             stage = .validation
             let game = state.game
             guard game.isRestorable else { throw MediaError.photo }
-            let image: CGImage
-            if let sample = state.sample {
-                image = Artwork.background(sample)
-            } else {
-                stage = .imageRead
-                guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
-                    let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
-                else { throw MediaError.photo }
-                image = decoded
-            }
+            stage = .imageRead
+            guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
+                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            else { throw MediaError.photo }
             stage = .dimensions
             let shortSide = min(game.size.width, game.size.height)
             guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
@@ -84,6 +91,7 @@ public struct WorldStore: Sendable {
     }
 
     public func write(_ world: World) throws {
+        guard case .photo(let image) = world.background else { return }
         var stage = Reason.directory
         do {
             let manager = FileManager.default
@@ -94,14 +102,14 @@ public struct WorldStore: Sendable {
             stage = .backup
             try location.setResourceValues(values)
             let url = file(world.state.id)
-            if world.state.sample == nil && !manager.fileExists(atPath: url.path) {
+            if !manager.fileExists(atPath: url.path) {
                 stage = .imageEncode
                 let data = NSMutableData()
                 guard
                     let target = CGImageDestinationCreateWithData(
                         data, UTType.png.identifier as CFString, 1, nil)
                 else { throw MediaError.encode }
-                CGImageDestinationAddImage(target, world.image, nil)
+                CGImageDestinationAddImage(target, image, nil)
                 guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
                 stage = .imageWrite
                 try (data as Data).write(to: url, options: .atomic)
@@ -110,19 +118,32 @@ public struct WorldStore: Sendable {
             state.game.release()
             stage = .manifestWrite
             try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
-            stage = .cleanup
-            for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where entry.pathExtension == "png"
-                && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
-                && entry.lastPathComponent != url.lastPathComponent
-            {
-                try manager.removeItem(at: entry)
+            do { try removePhotos(except: url) } catch {
+                Trace.current?.record(.cleanupFailed, .notice, reason: .cleanup, error: error)
             }
             Trace.current?.record(.saved, Evidence(tick: state.game.tick))
         } catch {
             Trace.current?.record(
                 .saveFailed, .error, reason: stage, error: error, Evidence(tick: world.state.game.tick))
             throw error
+        }
+    }
+
+    public func clear() throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: directory.path) else { return }
+        if manager.fileExists(atPath: manifest.path) { try manager.removeItem(at: manifest) }
+        try removePhotos(except: nil)
+    }
+
+    private func removePhotos(except url: URL?) throws {
+        let manager = FileManager.default
+        for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        where entry.pathExtension == "png"
+            && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
+            && entry.lastPathComponent != url?.lastPathComponent
+        {
+            try manager.removeItem(at: entry)
         }
     }
 }

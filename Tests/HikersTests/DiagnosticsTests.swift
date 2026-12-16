@@ -77,7 +77,7 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     let diagnostics = Diagnostics(directory: root.appendingPathComponent("logs"))
     let store = WorldStore(directory: root.appendingPathComponent("World"))
     let trace = Trace(diagnostics)
-    let sample = World(sample: .dogs)
+    let sample = World(image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs))
     try trace.measure("Store") {
         #expect(throws: (any Error).self) { try store.read() }
         try store.write(sample)
@@ -135,7 +135,7 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let diagnostics = Diagnostics(directory: root)
-    let studio = Studio.start(diagnostics, store: nil)
+    let studio = Studio(diagnostics: diagnostics)
     studio.choose(.dogs)
     let bridge = try #require(studio.game.actors.first { $0.kind == .bridge })
     let red = try #require(studio.game.actors.first { $0.kind == .red })
