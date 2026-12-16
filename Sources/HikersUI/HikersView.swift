@@ -224,11 +224,10 @@ public struct HikersView: View {
         }
     }
 
-    private func checkpoint(_ trigger: Reason) {
+    private func checkpoint(_ trigger: Reason, trace: Trace? = nil) {
         lastCheckpoint = now
         do {
-            try studio.checkpoint(trigger)
-            if saveFailed { Trace(Self.diagnostics).record(.saveRecovered, .notice) }
+            try studio.checkpoint(trigger, trace: trace, recovering: saveFailed)
             saveFailed = false
         } catch {
             if !saveFailed { message = playText.feedback(.saveError) }
@@ -751,7 +750,7 @@ public struct HikersView: View {
             Text(playText("path.\(draft.instruction.rawValue)")).font(.subheadline.bold())
             HStack {
                 Button(playText("cancel")) {
-                    studio.draft = nil; Trace(Self.diagnostics).record(.cancelled, reason: .edit)
+                    studio.cancelEdit()
                 }.accessibilityIdentifier("cancel")
                 if needsPath {
                     #if os(macOS)
@@ -769,7 +768,7 @@ public struct HikersView: View {
                         }.accessibilityIdentifier("switch-tool")
                     }
                     Button(playText("path.done")) {
-                        studio.commit(); if !draft.replacing { checkpoint(.edit) }
+                        studio.commit(); if !draft.replacing { checkpoint(.edit, trace: draft.trace) }
                     }.disabled(empty).accessibilityIdentifier("commit")
                 }
             }.buttonStyle(.bordered).controlSize(.regular).frame(minHeight: 44)
@@ -865,8 +864,9 @@ public struct HikersView: View {
                 stage = .decode
                 let photo = try await trace.measure("Photo analysis") { try await Photo.load(bytes) }
                 try Task.checkCancellation()
-                studio.importPhoto(
-                    photo.image, original: original, paths: photo.paths)
+                Trace.$current.withValue(trace) {
+                    studio.importPhoto(photo.image, original: original, paths: photo.paths)
+                }
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     trace.record(.cancelled, reason: stage); return

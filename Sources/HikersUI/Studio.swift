@@ -51,6 +51,7 @@ struct Draft {
     let original: URL?
     var paths: [Ridge]
     var replacing: Bool
+    var trace: Trace?
     var erase = false {
         didSet { invalid = false }
     }
@@ -108,7 +109,6 @@ struct Draft {
     enum Replacement { case photo, unreadableSave }
     private(set) var replacement: Replacement?
     var awaitingReplacement: Bool { replacement != nil }
-    @ObservationIgnored private var replacementTrace: Trace?
     private var personalWorld: World { home?.world ?? world }
     var hasPhoto: Bool {
         if case .photo = personalWorld.background { return true }
@@ -145,11 +145,12 @@ struct Draft {
         }
     }
 
-    func checkpoint(_ trigger: Reason = .world) throws {
+    func checkpoint(_ trigger: Reason = .world, trace: Trace? = nil, recovering: Bool = false) throws {
         guard let store, case .photo = world.background else { return }
-        if let trace = operation() {
+        if let trace = trace ?? operation() {
             trace.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
             try trace.measure("Checkpoint") { try store.write(world) }
+            if recovering { trace.record(.saveRecovered, .notice) }
         } else {
             try store.write(world)
         }
@@ -168,10 +169,18 @@ struct Draft {
     private func operation() -> Trace? { diagnostics.map(Trace.init) }
 
     func grab(_ id: Int) {
-        dragTrace = operation()
+        let trace = operation()
+        let occupied = game.grabbed != nil
         game.grab(id)
-        dragTrace?.record(
-            .grab, Evidence(tick: game.tick, actor: id, floor: game.actors.first { $0.id == id }?.floor))
+        let actor = game.actors.first { $0.id == id }
+        guard !occupied, game.grabbed == id else {
+            trace?.record(
+                .rejected, .notice, reason: actor == nil ? .missingActor : .placement,
+                Evidence(tick: game.tick, actor: id))
+            return
+        }
+        dragTrace = trace
+        trace?.record(.grab, Evidence(tick: game.tick, actor: id, kind: actor?.kind, floor: actor?.floor))
     }
 
     func drag(to point: CGPoint, feeling: Double = 0, paused: Bool = false) {
@@ -198,10 +207,13 @@ struct Draft {
         } else {
             accepted = game.release(velocity: velocity, feeling: feeling)
         }
-        if let id {
-            dragTrace?.record(
+        if let id, let trace = dragTrace {
+            let item = game.actors.first { $0.id == id }
+            trace.record(
                 accepted ? .release : .rejected, reason: interrupted ? .interrupted : .placement,
-                Evidence(tick: game.tick, actor: id))
+                Evidence(
+                    tick: game.tick, actor: id, kind: item?.kind,
+                    related: accepted ? recipient(of: item) : nil, floor: item?.floor, action: item?.action))
         }
         dragTrace = nil
         return accepted
@@ -211,13 +223,16 @@ struct Draft {
         let trace = operation()
         let before = game
         game.tap(id)
-        trace?.record(.tap, Evidence(tick: game.tick, actor: id))
+        guard let actor = before.actors.first(where: { $0.id == id && $0.visible }) else {
+            trace?.record(.rejected, .notice, reason: .missingActor, Evidence(tick: game.tick, actor: id))
+            return
+        }
+        trace?.record(.tap, Evidence(tick: game.tick, actor: id, kind: actor.kind))
         trace?.changes(from: before, to: game, target: id, reason: .impact)
     }
 
     func call(to point: CGPoint, all: Bool = false) {
-        game.call(to: point, all: all)
-        operation()?.record(.call, Evidence(tick: game.tick, count: all ? game.population : nil))
+        Trace.$current.withValue(operation()) { game.call(to: point, all: all) }
     }
 
     var size: CGSize {
@@ -307,27 +322,37 @@ struct Draft {
 
     func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
         guard !awaitingReplacement else { return }
-        draft = Draft(image: image, original: original, paths: paths, replacing: true)
+        cancelEdit()
+        draft = Draft(
+            image: image, original: original, paths: paths, replacing: true,
+            trace: Trace.current ?? operation())
         if !paths.isEmpty { commit() }
     }
 
     func edit() {
         guard let image = world.image, draft == nil else { return }
-        operation()?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
+        let trace = operation()
+        trace?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
         interrupt(); anchor = nil
-        draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
+        draft = Draft(
+            image: image, original: world.state.original, paths: game.paths, replacing: false, trace: trace)
+    }
+
+    func cancelEdit() {
+        guard let draft else { return }
+        draft.trace?.record(.cancelled, reason: .edit)
+        self.draft = nil
     }
 
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
-        let trace = Trace.current ?? operation()
+        let trace = draft.trace
         if draft.replacing {
             if hasPhoto || store?.hasManifest == true {
                 trace?.record(.replacementRequested)
-                replacementTrace = trace
                 replacement = hasPhoto ? .photo : .unreadableSave
             } else {
-                installPhoto(draft, trace: trace)
+                installPhoto(draft)
             }
             return
         }
@@ -342,16 +367,16 @@ struct Draft {
     func resolveReplacement(accept: Bool) {
         guard awaitingReplacement, let draft else { return }
         replacement = nil
-        defer { replacementTrace = nil }
         if accept {
-            installPhoto(draft, trace: replacementTrace)
+            installPhoto(draft)
         } else {
-            replacementTrace?.record(.cancelled, reason: .photo)
+            draft.trace?.record(.cancelled, reason: .photo)
             self.draft = nil
         }
     }
 
-    private func installPhoto(_ draft: Draft, trace: Trace?) {
+    private func installPhoto(_ draft: Draft) {
+        let trace = draft.trace
         var next = Simulation(
             paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
         next.moveTeam(from: personalWorld.state.game)
@@ -409,14 +434,23 @@ struct Draft {
     func give(_ kind: Kind, to personID: Int) {
         guard !onFrame else { return }
         let id = game.give(kind, to: personID)
-        recordPlacement(kind, id: id)
+        recordPlacement(kind, id: id, requested: personID)
     }
 
-    private func recordPlacement(_ kind: Kind, id: Int?) {
-        operation()?.record(
+    private func recipient(of item: Actor?) -> Int? {
+        guard let item else { return nil }
+        if item.kind == .rope { return game.actors.first { $0.support == item.id }?.id }
+        return item.tether
+    }
+
+    private func recordPlacement(_ kind: Kind, id: Int?, requested: Int? = nil) {
+        guard let trace = operation() else { return }
+        let item = game.actors.first { $0.id == id }
+        trace.record(
             id == nil ? .rejected : .added, reason: .placement,
-            Evidence(tick: game.tick, actor: id, kind: kind, floor: id == nil ? nil : game.actors.last?.floor)
-        )
+            Evidence(
+                tick: game.tick, actor: id, kind: kind,
+                related: id == nil ? requested : recipient(of: item), floor: item?.floor))
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
@@ -449,7 +483,8 @@ struct Draft {
     }
     func putAway(_ id: Int) {
         guard !onFrame else { return }
-        let trace = dragTrace ?? operation()
+        let dragging = game.grabbed == id
+        let trace = dragging ? dragTrace : operation()
         let before = game
         guard let removed = game.remove(id) else {
             trace?.record(.rejected, .notice, reason: .missingActor, Evidence(tick: game.tick, actor: id))
@@ -458,7 +493,7 @@ struct Draft {
         deleted = removed
         trace?.record(.removed, Evidence(tick: game.tick, actor: id, kind: removed.kind))
         trace?.changes(from: before, to: game, target: id, reason: .bridgeRemoved)
-        dragTrace = nil
+        if dragging { dragTrace = nil }
     }
     func undo() {
         guard let deleted else { return }

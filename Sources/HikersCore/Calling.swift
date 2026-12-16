@@ -69,16 +69,23 @@ extension Simulation {
         guard let foot = ground.nearest(point) else { return }
         if all {
             signal = nil
+            var count = 0
+            var lastID: Int?
             for i in actors.indices
             where actors[i].kind.person && actors[i].visible && !held.contains(actors[i].id)
                 && !actors[i].onFinger
             {
+                count += 1
+                lastID = actors[i].id
                 disconnect(actors[i].id)
                 let spot = ground[foot.index].at(foot.point.x + (random() - 0.5) * 160)
                 actors[i].land(Ground(index: foot.index, point: spot))
                 actors[i].effect = 0.36
             }
             spreadOut(on: ground)
+            Trace.current?.record(
+                .call, reason: .gather,
+                Evidence(tick: tick, actor: count == 1 ? lastID : nil, floor: foot.index, count: count))
             return
         }
         var wave = continuingCall(near: point) ? signal! : Signal(point: point, tick: tick)
@@ -118,6 +125,11 @@ extension Simulation {
         }
         let group = actors.indices.filter { wave.invited.contains(actors[$0].id) && actors[$0].responding }
             .sorted { actors[$0].position.x < actors[$1].position.x }
+        Trace.current?.record(
+            .call,
+            Evidence(
+                tick: tick,
+                actor: group.count == 1 ? actors[group[0]].id : nil, floor: goal.index, count: group.count))
         let path = ground[goal.index]
         let span = min(path.width, Double(max(0, group.count - 1)) * 42)
         let left = (goal.point.x - span / 2).bounded(path.left, path.right - span)
