@@ -16,7 +16,7 @@ package enum Event: String, Codable, Sendable {
 
 package enum Reason: String, Codable, Sendable {
     case manifestRead, manifestDecode, validation, imageRead, dimensions
-    case directory, backup, imageEncode, imageWrite, manifestWrite, cleanup
+    case directory, backup, imageEncode, imageWrite, manifestEncode, manifestWrite, cleanup
     case timer, phase, world, actors, edit, exit, menu, processing, dialog
     case picker, file, decode, vision, noSubject, invalidMask, mask, manual, automatic
     case photo, video, render, effects, mux, finalize, permission, original, save, share

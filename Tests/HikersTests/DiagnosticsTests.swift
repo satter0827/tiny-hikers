@@ -83,6 +83,9 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
         try store.write(sample)
         let world = try store.read()
         #expect(world.state.id == sample.state.id)
+        let wrongSize = World(image: Artwork.background(.flan), original: nil, game: .onFrame())
+        #expect(throws: MediaError.photo) { try store.write(wrongSize) }
+        #expect(try store.read().state.id == sample.state.id)
         try Data("privatePhoto".utf8).write(to: store.manifest)
         #expect(throws: (any Error).self) { try store.read() }
         let invalid = WorldStore(directory: store.manifest)
@@ -94,6 +97,7 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(events.contains { $0.event == .restoreMissing })
     #expect(events.contains { $0.event == .restored })
     #expect(events.contains { $0.event == .restoreFailed && $0.reason == .manifestDecode })
+    #expect(events.contains { $0.event == .saveFailed && $0.reason == .dimensions })
     #expect(events.contains { $0.event == .saveFailed && $0.reason == .directory })
     #expect(events.last?.event == .saveRecovered)
     #expect(events.allSatisfy { $0.operation == events.first?.operation })
@@ -143,7 +147,7 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(red.floor == deck)
     studio.grab(bridge.id)
     studio.drag(to: bridge.position)
-    studio.putAway(bridge.id)
+    studio.finishDrag(bridge.id, overDock: true, velocity: .zero)
     studio.undo()
     studio.tap(red.id)
     studio.grab(red.id)

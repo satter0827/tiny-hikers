@@ -154,7 +154,10 @@ public struct HikersView: View {
         ) {
             Button("閉じる", role: .cancel) {}
         }
-        .confirmationDialog("アプリに保存した写真と配置を消しますか？", isPresented: $reset, titleVisibility: .visible) {
+        .confirmationDialog(
+            studio.onFrame ? "読み込めない保存記録を消しますか？" : "アプリに保存した写真と配置を消しますか？",
+            isPresented: $reset, titleVisibility: .visible
+        ) {
             Button("最初に戻す", role: .destructive) {
                 do { try studio.reset() } catch { message = "写真と配置を消せませんでした。もう一度お試しください。" }
             }
@@ -346,7 +349,9 @@ public struct HikersView: View {
     }
 
     private func panel(_ field: Field, area: CGSize) -> some View {
-        ZStack {
+        let canReset = studio.canReset
+        let height: Double = studio.onFrame ? (canReset ? 296 : 248) : 574
+        return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
                 VStack(spacing: 4) {
@@ -404,10 +409,10 @@ public struct HikersView: View {
                                     maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
-                        if !studio.sampling {
-                            option("最初に戻す", "arrow.counterclockwise") { reset = true }
-                                .accessibilityIdentifier("reset")
-                        }
+                    }
+                    if canReset {
+                        option("最初に戻す", "arrow.counterclockwise") { reset = true }
+                            .accessibilityIdentifier("reset")
                     }
                     option("診断情報", "stethoscope") {
                         studio.interrupt(); showingDiagnostics = true
@@ -416,7 +421,7 @@ public struct HikersView: View {
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             .frame(
-                width: min(area.width - 30, 320), height: min(studio.onFrame ? 266 : 572, area.height - 90)
+                width: min(area.width - 30, 320), height: min(height, area.height - 90)
             )
             .background(ink, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityAddTraits(.isModal)
