@@ -29,7 +29,14 @@ extension Simulation {
         let available = actors.filter {
             !$0.kind.person && $0.id != a.lastTarget && ($0.settled || $0.span != nil && $0.available)
         }
-        if dice < 0.54 + a.enthusiasm * 0.12, !available.isEmpty {
+        if a.kind == .yellow, dice < 0.55,
+            let friend = actors.first(where: {
+                $0.action == .dangling && $0.kind.person && $0.position.distance(to: a.position) < 155
+            })
+        {
+            a.facing = a.position.x < friend.position.x ? 1 : -1
+            a.action = .wave; a.wait = 0.7
+        } else if dice < 0.54 + a.enthusiasm * 0.12, !available.isEmpty {
             let index = pick(Array(available.indices)) {
                 let item = available[$0]
                 return a.preference(for: item.kind) * a.interest(at: item.position)
@@ -71,6 +78,7 @@ extension Simulation {
     }
 
     private mutating func makeWay(_ a: inout Actor, on path: Ridge) {
+        a.responding = false
         a.action = .wave
         a.wait = 0.45 + random() * 0.6
         a.lastTarget = a.target
@@ -155,7 +163,7 @@ extension Simulation {
                 && ($0.position.x - a.position.x) * a.facing > 0 && abs($0.position.x - candidate.x) < 41
         }) {
             if a.responding {
-                if other.responding { a.action = .idle; return }
+                if other.responding && other.facing == a.facing { a.action = .idle; return }
                 if other.position.distance(to: next) < 38 {
                     a.responding = false; a.goal = nil; a.action = .wave; a.wait = 1.2
                     return

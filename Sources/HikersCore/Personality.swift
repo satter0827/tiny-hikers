@@ -78,11 +78,14 @@ public struct Personality: Codable, Equatable, Sendable {
 extension Actor {
     var keen: Bool { action == .snack || (action == .sleep && wait > 0) }
     var enthusiasm: Double { personality.warmth + (personality.ornament == .sprout ? -0.22 : 0) }
+    private var warmthForTaste: Double {
+        kind == .green ? -enthusiasm : enthusiasm
+    }
     func preference(for item: Kind) -> Double {
         switch (kind, item) {
         case (.green, .rice), (.green, .tent), (.red, .spring), (.red, .rope), (.yellow, .ball),
             (.yellow, .seesaw):
-            3.5
+            3.5 + warmthForTaste
         default: 1
         }
     }
@@ -92,9 +95,10 @@ extension Actor {
 }
 
 extension Simulation {
-    func freeSlot(for kind: Kind) -> Int {
+    func freeSlot(for kind: Kind, reserving saved: Actor? = nil) -> Int {
         let taken = Set(actors.lazy.filter { $0.kind == kind }.map { $0.personality.slot })
-        return (0..<Self.peopleLimit).first { !taken.contains($0) } ?? 0
+        let reserved = saved?.kind == kind ? saved?.personality.slot : nil
+        return (0..<Self.peopleLimit).first { !taken.contains($0) && $0 != reserved } ?? reserved ?? 0
     }
     mutating func pick(_ choices: [Int], weight: (Int) -> Double) -> Int? {
         guard !choices.isEmpty else { return nil }

@@ -308,8 +308,7 @@ struct Stage: View {
         if start == nil {
             guard studio.onFrame || field.rect.contains(location) else { return }
             start = location
-            selected =
-                studio.game.continuingCall(near: p) ? nil : studio.game.hit(at: p, radius: 22 / field.scale)
+            selected = studio.game.hit(at: p, radius: 22 / field.scale)
         }
         guard let start else { return }
         motion.sample(location, at: time)
@@ -345,6 +344,8 @@ struct Stage: View {
                         studio.ropeHint = UUID()
                     }
                 }
+            } else if studio.game.continuingCall(near: p) {
+                studio.game.call(to: p)
             } else {
                 studio.game.tap(selected)
             }

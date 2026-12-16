@@ -230,12 +230,12 @@ public struct Simulation: Codable, Sendable {
         return id
     }
 
-    private mutating func spawn(_ kind: Kind, at point: CGPoint) -> Int? {
+    private mutating func spawn(_ kind: Kind, at point: CGPoint, reserving saved: Actor? = nil) -> Int? {
         guard canAdd(kind) else { return nil }
         serial += 1
         let pace = (kind == .green ? 47.0 : kind == .red ? 68 : 57) * (0.8 + random() * 0.4)
         var actor = Actor(id: serial, kind: kind, pace: pace, position: point)
-        if kind.person { actor.personality.slot = freeSlot(for: kind) }
+        if kind.person { actor.personality.slot = freeSlot(for: kind, reserving: saved) }
         actor.facing = point.x < size.width / 2 ? 1 : -1
         actor.effect = 0.35
         actor.launch(.zero)
@@ -244,7 +244,8 @@ public struct Simulation: Codable, Sendable {
     }
 
     @discardableResult public mutating func drop(
-        _ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero, handOff: Bool = true, feeling: Double = 0
+        _ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero, handOff: Bool = true, feeling: Double = 0,
+        reserving saved: Actor? = nil
     )
         -> Int?
     {
@@ -252,7 +253,7 @@ public struct Simulation: Codable, Sendable {
         let point = CGPoint(x: p.x.bounded(0, size.width), y: p.y.bounded(0, size.height))
         let recipient = handOff ? recipient(for: kind, near: point) : nil
         if kind == .rope, let recipient, anchor(above: actors[recipient]) == nil { return nil }
-        guard let id = spawn(kind, at: point) else { return nil }
+        guard let id = spawn(kind, at: point, reserving: saved) else { return nil }
         let i = actors.count - 1
         if kind.person {
             actors[i].personality.feel(feeling, newborn: true)
@@ -260,6 +261,14 @@ public struct Simulation: Codable, Sendable {
         }
         if let recipient { attach(i, to: recipient) } else { actors[i].launch(throwSpeed(velocity)) }
         return id
+    }
+
+    public func preview(_ kind: Kind, feeling: Double, reserving saved: Actor? = nil) -> Actor {
+        var actor = Actor(id: serial + 1, kind: kind, pace: 0, position: .zero)
+        actor.personality.slot = freeSlot(for: kind, reserving: saved)
+        actor.personality.feel(feeling, newborn: true)
+        actor.action = feeling > 0.2 ? .dangling : feeling < -0.2 ? .sleep : .idle
+        return actor
     }
 
     public func shadow(below p: CGPoint, for kind: Kind = .red) -> CGPoint? {
@@ -349,11 +358,9 @@ public struct Simulation: Codable, Sendable {
     @discardableResult public mutating func remove(_ id: Int) -> Actor? {
         guard let index = actors.firstIndex(where: { $0.id == id }) else { return nil }
         let original = held.first == id ? pickup : nil
-        if original != nil {
-            held.removeFirst()
-            cancelTouch()
-        } else if held.contains(id) {
-            cancelTouch()
+        if held.contains(id) {
+            if original != nil { held.removeFirst() }
+            finishTouch(velocity: .zero, feeling: nil)
         }
         disconnect(id)
         let removed = actors[index]
@@ -471,12 +478,15 @@ public struct Simulation: Codable, Sendable {
         if let pickup, let i = actors.firstIndex(where: { $0.id == grabbed }) {
             actors[i].personality = pickup.personality
         }
-        release(cancelled: true)
+        finishTouch(velocity: .zero, feeling: nil)
     }
 
-    @discardableResult public mutating func release(
-        velocity: CGPoint = .zero, feeling: Double = 0, cancelled: Bool = false
-    ) -> Bool {
+    @discardableResult public mutating func release(velocity: CGPoint = .zero, feeling: Double = 0) -> Bool {
+        finishTouch(velocity: velocity, feeling: feeling)
+    }
+
+    @discardableResult private mutating func finishTouch(velocity: CGPoint, feeling: Double?) -> Bool {
+        let cancelled = feeling == nil
         obstacle = nil
         defer { held = []; pickup = nil; hand = Hand() }
         endContact(cancelled ? .zero : velocity)
@@ -496,7 +506,7 @@ public struct Simulation: Codable, Sendable {
                 actors[i].action = .idle; actors[i].angle = 0
             } else if a.kind.person {
                 let direct = a.id == grabbed
-                if direct && !cancelled {
+                if direct, let feeling {
                     actors[i].personality.feel(feeling)
                     actors[i].afterPlay = true
                 }

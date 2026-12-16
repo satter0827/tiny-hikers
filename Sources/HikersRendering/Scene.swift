@@ -62,6 +62,14 @@ public struct SceneRenderer: Sendable {
         c.restoreGState()
     }
 
+    public static func preview(_ actor: Actor, in c: CGContext) {
+        c.saveGState()
+        c.interpolationQuality = .none
+        c.setShouldAntialias(false)
+        draw(actor, tick: 0, in: c, quiet: true)
+        c.restoreGState()
+    }
+
     private static func draw(_ a: Actor, tick: Int, in c: CGContext, quiet: Bool) {
         let phase = Double(tick + a.id * 31) / Double(Simulation.frequency)
         var pose = 0, h = a.kind.height

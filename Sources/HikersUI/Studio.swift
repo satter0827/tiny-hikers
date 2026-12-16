@@ -244,7 +244,9 @@ struct Draft {
         let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
         let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
         let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
-        if game.drop(kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling) == nil
+        if game.drop(
+            kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
+            == nil
             && kind == .rope
         {
             ropeHint = UUID()

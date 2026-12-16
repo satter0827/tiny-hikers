@@ -247,13 +247,19 @@ public struct HikersView: View {
                         )
                         .allowsHitTesting(false)
                 }
-                sprite(
-                    Artwork.image(
-                        floating,
-                        pose: floating.person ? (motion.feeling > 0.2 ? 2 : motion.feeling < -0.2 ? 3 : 0) : 0
-                    ), side: 54
-                )
-                .shadow(color: .white.opacity(floating.person ? abs(motion.feeling) * 0.7 : 0), radius: 5)
+                Group {
+                    if floating.person {
+                        let actor = studio.game.preview(
+                            floating, feeling: motion.feeling, reserving: studio.deleted)
+                        Canvas { context, size in
+                            context.translateBy(x: size.width / 2, y: size.height)
+                            context.withCGContext { SceneRenderer.preview(actor, in: $0) }
+                        }.frame(width: 72, height: 72)
+                            .shadow(color: .white.opacity(abs(motion.feeling) * 0.7), radius: 5)
+                    } else {
+                        sprite(Artwork.image(floating), side: 54)
+                    }
+                }
                 .position(x: location.x, y: location.y - 48)
                 .allowsHitTesting(false)
             }

@@ -168,9 +168,11 @@ private extension Simulation {
     #expect(g.actors[0].personality == trained)
     let removed = g.remove(1)
     let saved = try #require(removed)
-    g.add(.red, at: point)
+    let next = g.preview(.red, feeling: -0.7, reserving: saved)
+    g.drop(.red, at: point, feeling: -0.7, reserving: saved)
+    #expect(g.actors[0].personality == next.personality && next.personality.slot != saved.personality.slot)
     let restored = g.restore(saved)
-    #expect(restored && g.actors.last?.personality == trained)
+    #expect(restored && g.actors.last?.personality == trained && g.actors[0].personality == next.personality)
     for i in 2..<Simulation.peopleLimit {
         g.add(.red, at: path(320).at(30 * Double(i)))
     }
