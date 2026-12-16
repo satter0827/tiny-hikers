@@ -9,7 +9,8 @@ package enum Event: String, Codable, Sendable {
     case checkpoint, saveFailed, saveRecovered, saved, cleanupFailed, resetFailed, frameOpened, sampleClosed
     case photoStarted, decoded, visionFallback, visionResult, terrainReady, photoFailed, cancelled
     case exportStarted, exportStep, encoded, delivered, exportFailed, sharePresented, shareDismissed
-    case sample, edit, committed, captured, grab, release, tap, call, added, removed, undone, rejected
+    case replacementRequested, sample, edit, committed, captured, grab, release, tap, call, added, removed,
+        undone, rejected
     case supportChanged, bridgeDetached, bounced, landed, fell, returnStarted, returned, pickedUp,
         invalidState
 }

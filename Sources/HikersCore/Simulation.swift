@@ -5,21 +5,6 @@ public enum Kind: String, CaseIterable, Codable, Sendable {
     case red, yellow, green, rice, tent, ball, spring, bridge, seesaw, rope, balloon
     public var person: Bool { self == .red || self == .yellow || self == .green }
     public var loose: Bool { self == .ball || self == .rice }
-    public var name: String {
-        switch self {
-        case .red: "冒険好き"
-        case .yellow: "仲間好き"
-        case .green: "食いしん坊"
-        case .rice: "おにぎり"
-        case .tent: "テント"
-        case .ball: "ボール"
-        case .spring: "トランポリン"
-        case .bridge: "つり橋"
-        case .seesaw: "シーソー"
-        case .rope: "ロープ"
-        case .balloon: "風船"
-        }
-    }
     public var height: Double {
         switch self {
         case .rice: 25

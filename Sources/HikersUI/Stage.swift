@@ -92,8 +92,8 @@ private struct EmptyPrint: View {
                 Image(decorative: Artwork.icons[0], scale: 1)
                     .resizable().interpolation(.none).scaledToFit()
                     .frame(height: rect.height * 0.29)
-                Text("写真を選ぶ").font(.title3.bold()).foregroundStyle(.white)
-                    .lineLimit(1).minimumScaleFactor(0.65)
+                Text(playText("photo.open")).font(.title3.bold()).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
             }
             .frame(width: photo.width, height: photo.height)
             .background(Color(red: 0.12, green: 0.25, blue: 0.42))
@@ -183,10 +183,10 @@ struct Stage: View {
     @ViewBuilder private var controls: some View {
         let surface = input.accessibilityElement(children: .ignore).accessibilityIdentifier("stage")
         if let draft = studio.draft {
-            surface.accessibilityLabel("足場を描く")
-                .accessibilityValue("足場\(draft.paths.count)本")
+            surface.accessibilityLabel(playText("path.edit"))
+                .accessibilityValue(playText("count.paths", draft.paths.count))
                 .accessibilityActions {
-                    Button("写真の中央に足場を追加") {
+                    Button(playText("path.middle")) {
                         let size = field.size
                         studio.draft?.stroke = [0.15, 0.85].map {
                             CGPoint(x: size.width * $0, y: size.height / 2)
@@ -195,46 +195,52 @@ struct Stage: View {
                         studio.draft?.finish()
                     }
                     ForEach(draft.paths.indices, id: \.self) { i in
-                        Button("足場\(i+1)を消す") {
+                        Button(playText("path.remove", i + 1)) {
                             if studio.draft?.paths.indices.contains(i) == true {
                                 studio.draft?.paths.remove(at: i)
+                                studio.draft?.invalid = false
                                 if studio.draft?.paths.isEmpty == true { studio.draft?.erase = false }
                             }
                         }
                     }
                 }
         } else if building {
-            surface.accessibilityLabel(studio.anchor == nil ? "橋の始点" : "橋の終点")
+            surface.accessibilityLabel(playText(studio.anchor == nil ? "bridge.start" : "bridge.end"))
                 .accessibilityActions {
                     ForEach(studio.game.paths.indices, id: \.self) { i in
                         let ridge = studio.game.paths[i]
-                        Button("足場\(i+1)の左端") { bridge(at: ridge.at(ridge.left)) }
-                        Button("足場\(i+1)の右端") { bridge(at: ridge.at(ridge.right)) }
+                        Button(playText("path.left", i + 1)) { bridge(at: ridge.at(ridge.left)) }
+                        Button(playText("path.right", i + 1)) { bridge(at: ridge.at(ridge.right)) }
                     }
                 }
         } else {
             let people = studio.game.population
-            surface.accessibilityLabel(studio.onFrame ? "写真のふち" : "写真の遊び場")
-                .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
+            surface.accessibilityLabel(studio.onFrame ? playText("stage.frame") : playText("stage.photo"))
+                .accessibilityValue(playText.counts(people: people, toys: studio.game.actors.count - people))
                 .accessibilityActions {
                     if studio.onFrame {
-                        Button("こびとを呼ぶ") { studio.call(to: Simulation.printBounds.origin) }
+                        Button(playText("stage.call")) { studio.call(to: Simulation.printBounds.origin) }
                     }
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
-                        let trim = actor.personality.stitched ? "刺しゅうと" : ""
-                        let name =
-                            actor.kind.person
-                            ? "\(trim)\(actor.personality.ornament.name)の\(actor.kind.name)"
-                            : "\(actor.kind.name)\(actor.id)"
+                        let name = playText.name(actor, in: studio.game.actors)
                         let riding =
                             actor.support != nil
                             || studio.game.actors.contains(where: { $0.tether == actor.id })
-                        Button(riding ? "\(name)が手を離す" : "\(name)をタップ") { studio.tap(actor.id) }
-                        if actor.kind.person && !studio.onFrame {
-                            Button("\(name)に風船を渡す") { studio.place(.balloon, at: actor.center) }
-                            Button("\(name)にロープを渡す") { studio.place(.rope, at: actor.center) }
+                        let action =
+                            actor.kind == .balloon
+                            ? playText("action.pop", name) : playText("action.tap", name)
+                        Button(riding ? playText("action.release", name) : action) {
+                            studio.tap(actor.id)
                         }
-                        if !studio.onFrame { Button("\(name)をしまう") { studio.putAway(actor.id) } }
+                        if actor.kind.person && !studio.onFrame {
+                            Button(playText("action.balloon", name)) {
+                                studio.place(.balloon, at: actor.center)
+                            }
+                            Button(playText("action.rope", name)) { studio.place(.rope, at: actor.center) }
+                        }
+                        if !studio.onFrame {
+                            Button(playText("action.store", name)) { studio.putAway(actor.id) }
+                        }
                     }
                 }
         }

@@ -51,9 +51,18 @@ struct Draft {
     let original: URL?
     var paths: [Ridge]
     var replacing: Bool
-    var erase = false
+    var erase = false {
+        didSet { invalid = false }
+    }
     var stroke = [CGPoint]()
     var invalid = false
+    enum Instruction: String, CaseIterable {
+        case draw, extend, erase, aim
+    }
+    var instruction: Instruction {
+        if erase { return invalid ? .aim : .erase }
+        return invalid ? .extend : .draw
+    }
     mutating func finish() {
         defer { stroke = [] }
         if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
@@ -77,7 +86,7 @@ struct Draft {
     var onFrame: Bool { world.image == nil && draft == nil }
     var canReset: Bool { !sampling && (!onFrame || store?.hasManifest == true) }
     var image: CGImage? { draft?.image ?? world.image }
-    var original: URL? { (home?.world ?? world).state.original }
+    var original: URL? { personalWorld.state.original }
     var game: Simulation {
         get { world.state.game }
         set { world.state.game = newValue }
@@ -92,7 +101,18 @@ struct Draft {
     var index = 0
     var deleted: Actor?
     var anchor: CGPoint?
-    var feedback: String?
+    enum Feedback: Equatable {
+        case saveError, peopleLimit, itemLimit, chooseEnds, bridge(Terrain.BridgeIssue)
+    }
+    var feedback: Feedback?
+    private(set) var awaitingReplacement = false
+    @ObservationIgnored private var replacementTrace: Trace?
+    private var personalWorld: World { home?.world ?? world }
+    var hasPhoto: Bool {
+        if case .photo = personalWorld.background { return true }
+        return false
+    }
+    var movingPeople: Bool { personalWorld.state.game.population > 0 }
     var ropeHint: UUID?
     var frozen: Bool { paused || draft != nil || reviewing }
     private var recording = Recording()
@@ -257,7 +277,7 @@ struct Draft {
         if home == nil {
             interrupt()
             do { try checkpoint() } catch {
-                feedback = Self.saveError
+                feedback = .saveError
                 return
             }
             home = (world, camera, paused, recording, deleted)
@@ -276,52 +296,77 @@ struct Draft {
         self.home = nil
     }
 
-    static let saveError = "遊び場を保存できません。空き容量を確認してください。"
-
     private func replace(_ new: World) {
         resume()
         motion = operation()
-        world = new; paused = false; ropeHint = nil
+        world = new; awaitingReplacement = false; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
     func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
+        guard !awaitingReplacement else { return }
         draft = Draft(image: image, original: original, paths: paths, replacing: true)
-        if !paths.isEmpty { commit(); draft = nil }
+        if !paths.isEmpty { commit() }
     }
+
     func edit() {
-        guard let image = world.image else { return }
+        guard let image = world.image, draft == nil else { return }
         operation()?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
         interrupt(); anchor = nil
         draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
     }
+
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
         let trace = Trace.current ?? operation()
         if draft.replacing {
-            var next = Simulation(
-                paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
-            next.moveTeam(from: home?.world.state.game ?? game)
-            let photo = World(image: draft.image, original: draft.original, game: next)
-            do {
-                if let trace {
-                    try trace.measure("Checkpoint") { try store?.write(photo) }
-                } else {
-                    try store?.write(photo)
-                }
-            } catch {
-                feedback = Self.saveError
-                return
+            if hasPhoto {
+                trace?.record(.replacementRequested)
+                replacementTrace = trace
+                awaitingReplacement = true
+            } else {
+                installPhoto(draft, trace: trace)
             }
-            home = nil
-            replace(photo)
+            return
+        }
+        if draft.paths != game.paths {
+            game.edit(draft.paths)
+            deleted = nil
+        }
+        self.draft = nil
+        trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
+    }
+
+    func resolveReplacement(accept: Bool) {
+        guard awaitingReplacement, let draft else { return }
+        awaitingReplacement = false
+        defer { replacementTrace = nil }
+        if accept {
+            installPhoto(draft, trace: replacementTrace)
         } else {
-            if draft.paths != game.paths {
-                game.edit(draft.paths)
-                deleted = nil
-            }
+            replacementTrace?.record(.cancelled, reason: .photo)
             self.draft = nil
         }
+    }
+
+    private func installPhoto(_ draft: Draft, trace: Trace?) {
+        var next = Simulation(
+            paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
+        next.moveTeam(from: personalWorld.state.game)
+        let photo = World(image: draft.image, original: draft.original, game: next)
+        do {
+            if let trace {
+                try trace.measure("Checkpoint") { try store?.write(photo) }
+            } else {
+                try store?.write(photo)
+            }
+        } catch {
+            self.draft = nil
+            feedback = .saveError
+            return
+        }
+        home = nil
+        replace(photo)
         trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
@@ -333,11 +378,11 @@ struct Draft {
         anchor = nil
         guard game.canAdd(kind) else {
             operation()?.record(.rejected, .notice, reason: .limit, Evidence(tick: game.tick, kind: kind))
-            feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
+            feedback = kind.person ? .peopleLimit : .itemLimit
             return
         }
         if kind == .bridge {
-            if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
+            if let point { bridgePoint(point) } else { feedback = .chooseEnds }
             return
         }
         let view = viewport ?? CGRect(origin: .zero, size: game.size)
@@ -363,14 +408,20 @@ struct Draft {
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
-            let id = game.addBridge(from: anchor, to: point)
-            operation()?.record(
-                id == nil ? .rejected : .added, reason: .bridgeSpan,
-                Evidence(tick: game.tick, actor: id, kind: .bridge))
-            if id == nil {
-                feedback = "足場の間隔を広げて、もう一度選んでください。"
+            let trace = operation()
+            var id: Int?
+            defer {
+                trace?.record(
+                    id == nil ? .rejected : .added, reason: .bridgeSpan,
+                    Evidence(tick: game.tick, actor: id, kind: .bridge))
+            }
+            guard game.canAdd(.bridge) else { feedback = .itemLimit; return }
+            guard let end = game.paths.nearest(point)?.point else { feedback = .chooseEnds; return }
+            if let issue = Terrain.bridgeIssue(anchor, end) {
+                feedback = .bridge(issue)
             } else {
-                self.anchor = nil
+                id = game.addBridge(from: anchor, to: end)
+                if id != nil { self.anchor = nil } else { feedback = .chooseEnds }
             }
         } else {
             anchor = game.paths.nearest(point)?.point

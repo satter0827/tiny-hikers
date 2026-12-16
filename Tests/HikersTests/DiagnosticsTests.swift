@@ -107,6 +107,27 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(try store.read().state.id == sample.state.id)
 }
 
+@MainActor @Test func replacementDecisionKeepsItsOperation() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root.appendingPathComponent("logs"))
+    let studio = Studio(
+        store: WorldStore(directory: root.appendingPathComponent("World")), diagnostics: diagnostics)
+    studio.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
+    for accept in [false, true] {
+        studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+        let prompt = try #require(try await entries(diagnostics).last)
+        #expect(prompt.event == .replacementRequested)
+        studio.resolveReplacement(accept: accept)
+        let result = try await entries(diagnostics).filter { $0.operation == prompt.operation }
+        if accept {
+            #expect(result.map(\.event) == [.replacementRequested, .saved, .committed])
+        } else {
+            #expect(result.map(\.event) == [.replacementRequested, .cancelled])
+        }
+    }
+}
+
 @Test func visionAndEncodingFailuresHaveIndependentOperations() async throws {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

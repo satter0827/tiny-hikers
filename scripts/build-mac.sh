@@ -11,6 +11,10 @@ mkdir -p "$app/Contents/Resources"
 cp App/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 ditto "$bin/TinyHikers_HikersRendering.bundle" "$app/Contents/Resources/TinyHikers_HikersRendering.bundle"
+ditto "$bin/TinyHikers_HikersUI.bundle" "$app/Contents/Resources/TinyHikers_HikersUI.bundle"
+for folder in App/*.lproj; do
+  ditto "$folder" "$app/Contents/Resources/$(basename "$folder")"
+done
 icon=App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png
 iconset=build/AppIcon.iconset
 mkdir -p "$iconset"
@@ -25,8 +29,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>com.satter0827.TinyHikers.mac</string>
   <key>CFBundleExecutable</key><string>TinyHikersPreview</string>
-  <key>CFBundleName</key><string>フォトコトコ</string>
-  <key>CFBundleDisplayName</key><string>フォトコトコ</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleName</key><string>Photokotoko</string>
+  <key>CFBundleDisplayName</key><string>Photokotoko</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -36,5 +41,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+sh scripts/check-localizations.sh "$app/Contents/Resources"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

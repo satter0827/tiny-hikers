@@ -48,16 +48,6 @@ public struct TouchTrace {
 
 public enum Ornament: Int, CaseIterable, Sendable {
     case pom, sprout, feather, leaves, ribbon, goggles
-    public var name: String {
-        switch self {
-        case .pom: "ぼんぼり"
-        case .sprout: "若葉"
-        case .feather: "羽根"
-        case .leaves: "ふた葉"
-        case .ribbon: "リボン"
-        case .goggles: "ゴーグル"
-        }
-    }
 }
 
 public struct Personality: Codable, Equatable, Sendable {

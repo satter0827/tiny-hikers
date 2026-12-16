@@ -13,7 +13,7 @@ public struct Frame: Sendable, Equatable {
 }
 
 public struct Recording: Sendable {
-    public static let fps = 30, capacity = fps * 8
+    public static let fps = 30, seconds = 8, capacity = fps * seconds
     private var frames: [Frame] = []
     private var cursor = 0
     private var impact = false

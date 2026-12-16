@@ -15,6 +15,8 @@ private let gold = Color(red: 1, green: 0.76, blue: 0.06)
 public struct HikersView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewState private var panelHeight: CGFloat = 0
     @ViewState private var options = false
     @ViewState private var ticker = Timer.publish(
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
@@ -80,6 +82,7 @@ public struct HikersView: View {
             }.ignoresSafeArea()
         }
         .background(ink.ignoresSafeArea()).preferredColorScheme(.dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
         .onReceive(ticker) { _ in
             guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
@@ -124,11 +127,11 @@ public struct HikersView: View {
             case .success(let url): openFile(url)
             case .failure(let error):
                 Trace(Self.diagnostics).record(.photoFailed, .error, reason: .picker, error: error)
-                message = "写真を開けませんでした。別の写真を選んでください。"
+                message = playText("error.open")
             }
         }
         #if os(macOS)
-            .confirmationDialog("写真を選ぶ", isPresented: $photoSources) { sources }
+            .confirmationDialog(playText("photo.choose"), isPresented: $photoSources) { sources }
             .dropDestination(for: URL.self) { items, _ in
                 guard !busy, !studio.reviewing, studio.draft == nil, let url = items.first, url.isFileURL
                 else { return false }
@@ -152,16 +155,38 @@ public struct HikersView: View {
         .alert(
             message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
         ) {
-            Button("閉じる", role: .cancel) {}
+            Button(playText("close"), role: .cancel) {}
+        }
+        .alert(
+            playText("photo.confirm"),
+            isPresented: Binding(
+                get: { studio.awaitingReplacement },
+                set: { if !$0 { studio.resolveReplacement(accept: false) } }
+            )
+        ) {
+            Button(playText("photo.change"), role: .destructive) {
+                studio.resolveReplacement(accept: true)
+            }.accessibilityIdentifier("confirm-photo")
+            Button(playText("cancel"), role: .cancel) {
+                studio.resolveReplacement(accept: false)
+            }.accessibilityIdentifier("cancel-photo")
+        } message: {
+            Text(
+                playText(
+                    !studio.movingPeople ? "photo.empty" : studio.sampling ? "photo.moveHome" : "photo.move"))
         }
         .confirmationDialog(
-            studio.onFrame ? "読み込めない保存記録を消しますか？" : "アプリに保存した写真と配置を消しますか？",
-            isPresented: $reset, titleVisibility: .visible
+            playText(studio.onFrame ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
+            titleVisibility: .visible
         ) {
-            Button("最初に戻す", role: .destructive) {
-                do { try studio.reset() } catch { message = "写真と配置を消せませんでした。もう一度お試しください。" }
-            }
-            Button("取り消す", role: .cancel) {}
+            Button(playText(studio.onFrame ? "recovery.clear" : "reset.clear"), role: .destructive) {
+                do { try studio.reset() } catch {
+                    message = playText(studio.onFrame ? "recovery.error" : "error.reset")
+                }
+            }.accessibilityIdentifier("confirm-reset")
+            Button(playText("cancel"), role: .cancel) {}
+        } message: {
+            Text(playText(studio.onFrame ? "recovery.details" : "reset.details"))
         }
         .onDisappear {
             studio.interrupt(); checkpoint(.exit); cancelTask(); shared = nil; sound.stop()
@@ -176,7 +201,7 @@ public struct HikersView: View {
             if saveFailed { Trace(Self.diagnostics).record(.saveRecovered, .notice) }
             saveFailed = false
         } catch {
-            if !saveFailed { message = Studio.saveError }
+            if !saveFailed { message = playText.feedback(.saveError) }
             saveFailed = true
         }
     }
@@ -184,7 +209,8 @@ public struct HikersView: View {
     private func fieldView(_ area: CGSize, insets: EdgeInsets) -> some View {
         let short = area.height < 500
         let safe = max(8, insets.bottom)
-        let bar: Double = short ? 54 : 74
+        let bar: Double =
+            (short ? 54 : 74) + (typeSize.isAccessibilitySize ? 46 : typeSize >= .xLarge ? 22 : 0)
         let bottom = area.height - bar - safe
         let inspect = studio.reviewing || studio.draft != nil
         // Include the lowest platform while aiming from the tray. Preserve manual zoom.
@@ -196,7 +222,8 @@ public struct HikersView: View {
         let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
         let rows = columns == 4 ? 2.0 : 1.0
         let trayHeight: Double = tray == nil ? 0 : rows * (short ? 46 : 54) + 1
-        let bottomEdge = inspect ? area.height - safe - 124 : inset ? bottom - 26 - trayHeight : area.height
+        let bottomEdge =
+            inspect ? area.height - safe - panelHeight : inset ? bottom - 26 - trayHeight : area.height
         let viewport = CGSize(width: max(1, area.width - side * 2), height: max(1, bottomEdge - topEdge))
         let camera =
             inspect
@@ -229,21 +256,42 @@ public struct HikersView: View {
                         .padding(.top, max(10, insets.top))
                 }
                 Spacer(minLength: 0)
-                if studio.reviewing {
-                    capturePanel
-                } else if studio.draft != nil {
-                    editor
+                if inspect {
+                    Group {
+                        if studio.reviewing {
+                            capturePanel
+                        } else if let draft = studio.draft {
+                            editor(draft)
+                        }
+                    }
+                    .padding(.horizontal, side)
+                    .background(ink)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        panelHeight = $0
+                    }
                 } else if !studio.onFrame {
                     if building {
-                        Button(studio.anchor == nil ? "橋の始点をタップ　×" : "橋の終点をタップ　×") { dismissTools() }
-                            .padding(12).background(ink, in: Capsule()).padding(.bottom, 12)
+                        HStack(spacing: 0) {
+                            Text(playText(studio.anchor == nil ? "bridge.start" : "bridge.end"))
+                                .multilineTextAlignment(.center).padding(.leading, 16)
+                            Button {
+                                dismissTools()
+                            } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(
+                                    Rectangle())
+                            }.accessibilityLabel(playText("bridge.cancel"))
+                        }.background(ink, in: Capsule()).padding(.bottom, 12)
                     } else if let deleted = studio.deleted, studio.game.canAdd(deleted.kind),
                         studio.game.grabbed == nil
                     {
                         Button {
                             studio.undo()
                         } label: {
-                            Label("元に戻す", systemImage: "arrow.uturn.backward").padding(.horizontal, 12).frame(
+                            Label(playText("undo"), systemImage: "arrow.uturn.backward").padding(
+                                .horizontal, 12
+                            ).frame(
                                 minHeight: 44
                             ).contentShape(Capsule())
                         }
@@ -254,7 +302,7 @@ public struct HikersView: View {
                 }
             }.padding(.bottom, safe).background(alignment: .bottom) { ink.frame(height: safe) }
             if studio.ropeHint != nil && !inspect {
-                Text("隊員の上にロープを掛ける足場が必要です。")
+                Text(playText("rope.hint"))
                     .font(.subheadline.bold()).padding(12).background(ink, in: Capsule())
                     .padding(.horizontal, 12).allowsHitTesting(false)
                     .task(id: studio.ropeHint) {
@@ -300,8 +348,11 @@ public struct HikersView: View {
                         Color.black.opacity(0.32)
                         VStack(spacing: 16) {
                             ProgressView()
-                            Text(loading ? "足場を探しています…" : "作品を仕上げています…")
-                            if !saving { Button("取り消す") { cancelTask() }.buttonStyle(.bordered) }
+                            Text(
+                                loading
+                                    ? playText("progress.paths")
+                                    : saving ? playText("progress.save") : playText("progress.export"))
+                            if !saving { Button(playText("cancel")) { cancelTask() }.buttonStyle(.bordered) }
                         }.padding(24).background(ink, in: RoundedRectangle(cornerRadius: 18))
                     }
                 }
@@ -311,7 +362,9 @@ public struct HikersView: View {
             }
             .onChange(of: studio.game.actors.map(\.id)) { checkpoint(.actors) }
             .onChange(of: studio.feedback) {
-                if let feedback = studio.feedback { message = feedback; studio.feedback = nil }
+                if let feedback = studio.feedback {
+                    message = playText.feedback(feedback); studio.feedback = nil
+                }
             }
     }
 
@@ -321,48 +374,49 @@ public struct HikersView: View {
                 Button {
                     studio.goBack()
                 } label: {
-                    Label("戻る", systemImage: "chevron.backward").font(.headline)
+                    Label(playText("back"), systemImage: "chevron.backward").font(.headline)
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .background(ink, in: RoundedRectangle(cornerRadius: 10))
-                }.accessibilityIdentifier("back")
+                }.accessibilityHint(playText("back.hint")).accessibilityIdentifier("back")
             }
             if studio.paused {
                 Button {
                     studio.paused = false
                 } label: {
                     badge("play.fill")
-                }.accessibilityLabel("再開")
+                }.accessibilityLabel(playText("resume")).accessibilityIdentifier("resume")
             }
             Spacer()
             Button {
                 audible.toggle()
             } label: {
                 badge(audible ? "speaker.wave.2.fill" : "speaker.slash.fill")
-            }.accessibilityLabel(audible ? "効果音を切る" : "効果音を入れる").accessibilityIdentifier("sound")
+            }.accessibilityLabel(audible ? playText("sound.off") : playText("sound.on"))
+                .accessibilityIdentifier("sound")
             Button {
                 options = true
             } label: {
                 badge("ellipsis")
             }
-            .accessibilityLabel("メニュー").accessibilityIdentifier("menu")
+            .accessibilityLabel(playText("menu")).accessibilityIdentifier("menu")
         }
     }
 
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let height: Double = studio.onFrame ? (canReset ? 296 : 248) : 574
+        let height: Double = studio.onFrame ? (canReset ? 352 : 296) : 616
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
                 VStack(spacing: 4) {
                     HStack {
-                        Text("見本で遊ぶ").font(.headline)
+                        Text(playText("samples")).font(.headline)
                         Spacer()
                         Button {
                             options = false
                         } label: {
                             badge("xmark")
-                        }.accessibilityLabel("閉じる")
+                        }.accessibilityLabel(playText("close"))
                     }
                     HStack {
                         ForEach(Backdrop.allCases, id: \.self) { sample in
@@ -373,55 +427,62 @@ public struct HikersView: View {
                                     Image(decorative: Artwork.background(sample), scale: 1)
                                         .resizable().scaledToFill().frame(width: 77, height: 67)
                                         .clipShape(RoundedRectangle(cornerRadius: 9))
-                                    Text(sample.title).font(.subheadline.bold())
+                                    Text(playText("sample.\(sample.rawValue)")).font(.subheadline.bold())
                                 }.frame(maxWidth: .infinity)
                             }.accessibilityIdentifier(sample.rawValue)
                         }
                     }.padding(.bottom, 10)
                     if !studio.onFrame {
                         Divider()
-                        option(studio.paused ? "再開" : "一時停止", studio.paused ? "play" : "pause") {
+                        option(
+                            studio.paused ? playText("resume") : playText("pause"),
+                            studio.paused ? "play" : "pause"
+                        ) {
                             studio.paused.toggle()
-                        }
-                        option("ここに集合", "person.3.fill") {
+                        }.accessibilityIdentifier("toggle-pause")
+                        option(playText("gather"), "person.3.fill") {
                             studio.call(
                                 to: field.point(CGPoint(x: area.width / 2, y: field.bottom / 2)), all: true)
                         }
-                        option("足場を直す", "pencil") {
+                        option(playText("path.edit"), "pencil") {
                             dismissTools(); studio.edit()
                         }.accessibilityIdentifier("edit")
-                        option("写真全体を表示", "arrow.down.right.and.arrow.up.left") {
+                        option(playText("overview"), "arrow.down.right.and.arrow.up.left") {
                             studio.camera = Camera(full: true)
                         }.accessibilityIdentifier("overview")
-                        option("拡大", "plus.magnifyingglass") {
+                        option(playText("zoom"), "plus.magnifyingglass") {
                             studio.camera = field.camera; studio.camera.full = false;
                             studio.camera.zoom = min(6, field.camera.zoom * 1.5)
                         }
                         if !studio.game.actors.isEmpty {
                             Menu {
                                 ForEach(studio.game.actors) { a in
-                                    Button("\(a.kind.name) \(a.id)") {
+                                    Button(playText.name(a, in: studio.game.actors)) {
                                         studio.putAway(a.id); options = false
                                     }
                                 }
                             } label: {
-                                Label("しまう", systemImage: "shippingbox").frame(
+                                Label(playText("putAway"), systemImage: "shippingbox").frame(
                                     maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
                     }
                     if canReset {
-                        option("最初に戻す", "arrow.counterclockwise") { reset = true }
-                            .accessibilityIdentifier("reset")
+                        option(
+                            playText(studio.onFrame ? "recovery.clear" : "reset"), "arrow.counterclockwise"
+                        ) { reset = true }
+                        .accessibilityIdentifier("reset")
                     }
-                    option("診断情報", "stethoscope") {
+                    option(playText("diagnostics.title"), "stethoscope") {
                         studio.interrupt(); showingDiagnostics = true
                     }
                     .accessibilityIdentifier("diagnostics")
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             .frame(
-                width: min(area.width - 30, 320), height: min(height, area.height - 90)
+                width: min(area.width - 30, 430),
+                height: min(
+                    typeSize.isAccessibilitySize ? area.height : height, area.height - 90)
             )
             .background(ink, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityAddTraits(.isModal)
@@ -455,8 +516,8 @@ public struct HikersView: View {
     }
 
     @ViewBuilder private var sources: some View {
-        Button("写真ライブラリ") { photos = true }
-        Button("ファイルを開く") { files = true }
+        Button(playText("photo.library")) { photos = true }
+        Button(playText("photo.file")) { files = true }
     }
 
     private func badge(_ name: String) -> some View {
@@ -490,30 +551,32 @@ public struct HikersView: View {
                                 .contentShape(Rectangle())
                                 .opacity(studio.game.canAdd(kind) ? 1 : 0.45)
                                 .gesture(
-                                    DragGesture(minimumDistance: 0, coordinateSpace: .named("field"))
+                                    DragGesture(minimumDistance: 6, coordinateSpace: .named("field"))
                                         .onChanged { v in
                                             motion.sample(
                                                 v.location, at: v.time.timeIntervalSinceReferenceDate)
-                                            if v.startLocation.distance(to: v.location) > 6 {
-                                                floating = kind; location = v.location
-                                            }
+                                            floating = kind
+                                            location = v.location
                                         }.onEnded { v in
                                             defer { floating = nil; motion = TouchTrace() }
-                                            if floating == nil {
-                                                add(kind, at: nil, field: field)
-                                            } else if field.visible.contains(v.location)
-                                                && field.rect.contains(v.location)
-                                            {
-                                                motion.sample(
-                                                    v.location, at: v.time.timeIntervalSinceReferenceDate)
-                                                let speed = motion.velocity(scale: field.scale)
-                                                add(
-                                                    kind, at: field.point(v.location), field: field,
-                                                    velocity: speed, feeling: motion.feeling)
-                                            }
+                                            guard field.visible.contains(v.location),
+                                                field.rect.contains(v.location)
+                                            else { return }
+                                            motion.sample(
+                                                v.location, at: v.time.timeIntervalSinceReferenceDate)
+                                            add(
+                                                kind, at: field.point(v.location), field: field,
+                                                velocity: motion.velocity(scale: field.scale),
+                                                feeling: motion.feeling)
                                         }
+                                        .exclusively(
+                                            before: TapGesture().onEnded {
+                                                add(kind, at: nil, field: field)
+                                            })
                                 )
-                                .accessibilityElement(children: .ignore).accessibilityLabel("\(kind.name)を追加")
+                                .accessibilityElement(children: .ignore).accessibilityLabel(
+                                    playText.addLabel(kind)
+                                )
                                 .accessibilityIdentifier("add-\(kind.rawValue)").accessibilityAddTraits(
                                     .isButton
                                 )
@@ -524,7 +587,7 @@ public struct HikersView: View {
                 }
                 if studio.game.grabbed != nil {
                     HStack {
-                        sprite(Artwork.icons[11], side: 36); Text("しまう").font(.headline.bold())
+                        sprite(Artwork.icons[11], side: 36); Text(playText("putAway")).font(.headline.bold())
                     }.frame(width: field.bin.width, height: field.bin.height)
                         .background(overBox ? gold.opacity(0.26) : .clear)
                         .overlay(
@@ -534,19 +597,23 @@ public struct HikersView: View {
                         .padding(.horizontal, 24).frame(height: bar).allowsHitTesting(false)
                 } else {
                     HStack(spacing: 0) {
-                        Button(action: selectPhoto) { shortcut(0, bar) }.accessibilityIdentifier("photos")
+                        Button(action: selectPhoto) { shortcut(0, bar) }
+                            .accessibilityHint(playText(studio.hasPhoto ? "photo.hint" : "photo.open"))
+                            .accessibilityIdentifier("photos")
                         ForEach(1...2, id: \.self) { n in
                             Button {
                                 let open = tray != n; dismissTools(); if open { tray = n }
                             } label: {
                                 shortcut(n, bar)
-                            }.accessibilityIdentifier(n == 1 ? "team" : "tools")
+                            }.accessibilityIdentifier(n == 1 ? "team" : "tools").accessibilityHint(
+                                n == 1 ? playText("team.hint") : "")
                         }
                         Button {
                             dismissTools(); studio.capture()
                         } label: {
                             shortcut(3, bar)
-                        }.accessibilityIdentifier("capture")
+                        }.accessibilityHint(playText("replay.hint", Recording.seconds))
+                            .accessibilityIdentifier("capture")
                     }.frame(height: bar)
                 }
             }.frame(maxWidth: 540).padding(.horizontal, max(6, side))
@@ -556,9 +623,11 @@ public struct HikersView: View {
 
     private func shortcut(_ i: Int, _ bar: Double) -> some View {
         VStack(spacing: 2) {
-            sprite(Artwork.icons[i], side: bar < 60 ? 30 : 42)
-            Text(["写真", "隊員", "道具", "撮影"][i]).font(.subheadline.bold())
-                .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(tray == i ? gold : cream)
+            sprite(Artwork.icons[i], side: bar < 74 || typeSize.isAccessibilitySize ? 30 : 42)
+            Text(playText([studio.hasPhoto ? "photo.change" : "photo.choose", "team", "toys", "replay"][i]))
+                .font(.subheadline.bold())
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).foregroundStyle(
+                    tray == i ? gold : cream)
         }.frame(maxWidth: .infinity, minHeight: bar).contentShape(Rectangle())
     }
 
@@ -595,40 +664,37 @@ public struct HikersView: View {
         pulse += 1
     }
 
-    private var editor: some View {
-        let empty = studio.draft?.paths.isEmpty == true
-        let needsPath = studio.draft?.replacing == true && empty
+    private func editor(_ draft: Draft) -> some View {
+        let empty = draft.paths.isEmpty
+        let needsPath = draft.replacing && empty
         return VStack(spacing: 8) {
-            if needsPath { Text("足場が見つかりません").font(.headline) }
-            Text(
-                studio.draft?.invalid == true
-                    ? "足場を選ぶか、長めの線を描いてください。"
-                    : studio.draft?.erase == true ? "消したい足場をタップしてください。" : "歩かせたい場所を横になぞってください。"
-            )
-            .font(.subheadline.bold())
+            if needsPath { Text(playText("path.start")).font(.headline) }
+            Text(playText("path.\(draft.instruction.rawValue)")).font(.subheadline.bold())
             HStack {
-                Button("取り消す") {
+                Button(playText("cancel")) {
                     studio.draft = nil; Trace(Self.diagnostics).record(.cancelled, reason: .edit)
                 }.accessibilityIdentifier("cancel")
                 if needsPath {
                     #if os(macOS)
-                        Menu("別の写真を選ぶ") {
-                            Button("写真ライブラリ") { photos = true }
-                            Button("ファイルを開く") { files = true }
+                        Menu(playText("photo.other")) {
+                            Button(playText("photo.library")) { photos = true }
+                            Button(playText("photo.file")) { files = true }
                         }
                     #else
-                        Button("別の写真を選ぶ") { photos = true }
+                        Button(playText("photo.other")) { photos = true }
                     #endif
                 } else {
                     if !empty {
-                        Button(studio.draft?.erase == true ? "描く" : "消す") { studio.draft?.erase.toggle() }
+                        Button(draft.erase ? playText("path.pen") : playText("path.eraser")) {
+                            studio.draft?.erase.toggle()
+                        }.accessibilityIdentifier("switch-tool")
                     }
-                    Button("決定") {
-                        studio.commit(); checkpoint(.edit)
+                    Button(playText("path.done")) {
+                        studio.commit(); if !draft.replacing { checkpoint(.edit) }
                     }.disabled(empty).accessibilityIdentifier("commit")
                 }
-            }.buttonStyle(.bordered).controlSize(.large)
-        }.padding(10).frame(maxWidth: .infinity).background(ink)
+            }.buttonStyle(.bordered).controlSize(.regular).frame(minHeight: 44)
+        }.multilineTextAlignment(.center).padding(10).frame(maxWidth: .infinity).background(ink)
     }
 
     private var capturePanel: some View {
@@ -639,44 +705,54 @@ public struct HikersView: View {
                 } label: {
                     badge(studio.playing ? "pause.fill" : "play.fill")
                 }
-                .disabled(studio.clip.count < 2).accessibilityLabel("動画の再生と停止").accessibilityIdentifier(
-                    "play")
+                .disabled(studio.clip.count < 2).accessibilityLabel(
+                    studio.playing ? playText("pause") : playText("replay.play")
+                )
+                .accessibilityIdentifier("play")
                 Slider(
                     value: Binding(
                         get: { Double(studio.index) },
                         set: {
                             studio.playing = false; studio.index = min(Int($0), max(0, studio.clip.count - 1))
-                        }), in: 0...Double(max(1, studio.clip.count - 1)), step: 1)
-                Text(String(format: "%.1f秒", Double(studio.index + 1) / Double(Recording.fps)))
-                    .monospacedDigit().font(.footnote)
+                        }), in: 0...Double(max(1, studio.clip.count - 1)), step: 1
+                )
+                .accessibilityLabel(playText("replay.choose"))
+                Text(playText.time(frame: studio.index + 1, total: studio.clip.count))
+                    .monospacedDigit().font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
                 Button {
                     studio.resume()
                 } label: {
                     badge("xmark")
-                }.accessibilityLabel("遊びに戻る").accessibilityIdentifier("close")
+                }.accessibilityLabel(playText("replay.close")).accessibilityIdentifier("close")
             }
-            HStack(spacing: 18) {
+            HStack(spacing: 12) {
                 Button {
                     export(.photo)
                 } label: {
-                    Text("写真を保存").frame(minHeight: 44).contentShape(Rectangle())
-                }.accessibilityIdentifier("photo")
+                    Text(playText("save.photo")).frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityHint(playText("save.photoHint")).accessibilityIdentifier("photo")
                 Button {
                     export(.video)
                 } label: {
-                    Text("動画を保存").frame(minHeight: 44).contentShape(Rectangle())
-                }.accessibilityIdentifier("video")
+                    Text(playText("save.video")).frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityHint(playText("save.videoHint")).accessibilityIdentifier("video")
                 Button {
                     choosingShare = true
                 } label: {
-                    Text("共有").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    Text(playText("share")).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier("share")
-                    .confirmationDialog("共有する作品", isPresented: $choosingShare, titleVisibility: .visible) {
-                        Button("動画を共有") { export(.video, share: true) }
-                        Button("写真を共有") { export(.photo, share: true) }
-                        Button("取り消す", role: .cancel) {}
+                    .confirmationDialog(
+                        playText("share.choose"), isPresented: $choosingShare, titleVisibility: .visible
+                    ) {
+                        Button(playText("share.photo")) { export(.photo, share: true) }
+                            .accessibilityIdentifier("share-photo")
+                        Button(playText("share.video")) { export(.video, share: true) }
+                            .accessibilityIdentifier("share-video")
+                        Button(playText("cancel"), role: .cancel) {}.accessibilityIdentifier("cancel-share")
                     }
-            }.font(.headline).foregroundStyle(gold).lineLimit(1).minimumScaleFactor(0.7).frame(minHeight: 48)
+            }.font(.headline).foregroundStyle(gold).multilineTextAlignment(.center).fixedSize(
+                horizontal: false, vertical: true
+            ).frame(minHeight: 48)
         }.padding(.horizontal, 16).frame(maxWidth: 620).frame(maxWidth: .infinity).background(ink)
     }
     private func openFile(_ url: URL) {
@@ -717,7 +793,7 @@ public struct HikersView: View {
                     trace.record(.cancelled, reason: stage); return
                 }
                 trace.record(.photoFailed, .error, reason: stage, error: error)
-                if !Task.isCancelled { message = "写真を読み込めませんでした。別の写真を選んでください。" }
+                if !Task.isCancelled { message = playText("error.open") }
             }
         }
     }
@@ -759,30 +835,30 @@ public struct HikersView: View {
                     defer { saving = false }
                     if try await item.save(protecting: studio.original) {
                         trace.record(.delivered, .notice, reason: .save)
-                        message = kind == .video ? "動画を保存しました。" : "写真を保存しました。"
+                        message = kind == .video ? playText("saved.video") : playText("saved.photo")
                     } else {
                         trace.record(.cancelled, reason: .save)
                     }
                 }
             } catch is Delivery.OriginalFile {
                 trace.record(.rejected, .notice, reason: .original)
-                message = "元の写真は上書きできません。別の名前か保存先を選んでください。"
+                message = playText("error.original")
             } catch MediaError.permission {
                 trace.record(.rejected, .notice, reason: .permission)
-                message = "写真を追加できません。設定で写真への追加を許可してください。"
+                message = playText("error.permission", playText("app.name"))
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     trace.record(.cancelled, reason: stage); return
                 }
                 if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
-                if !Task.isCancelled { message = "書き出せませんでした。空き容量と保存先を確認して、もう一度お試しください。" }
+                if !Task.isCancelled { message = share ? playText("error.export") : playText("error.save") }
             }
         }
     }
 
     private func endSharing(_ item: Delivery, _ failed: Bool) {
         guard item.finishSharing(current: &shared) else { return }
-        if failed { message = "共有できませんでした。共有先を選び直してください。" }
+        if failed { message = playText("error.share") }
     }
 }
 
@@ -805,17 +881,17 @@ private struct DiagnosticPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("診断情報").font(.title2.bold())
+                Text(playText("diagnostics.title")).font(.title2.bold())
                 Spacer()
-                Button("閉じる") { dismiss() }.accessibilityIdentifier("closeDiagnostics")
+                Button(playText("close")) { dismiss() }.accessibilityIdentifier("closeDiagnostics")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("不具合の調査用に、今回と前回の起動時の記録を端末内に最大7日間保管します。")
-                    Text("アプリとOSの版、端末の種類、時刻、操作や処理の結果を含みます。写真やファイル名は含みません。")
-                    Text("共有先には下の記録が渡ります。公開の場への投稿はお控えください。")
+                    Text(playText("diagnostics.retention"))
+                    Text(playText("diagnostics.contents"))
+                    Text(playText("diagnostics.warning"))
                     if let report {
-                        Text("共有する内容（JSON）").font(.headline)
+                        Text(playText("diagnostics.preview")).font(.headline)
                         LazyVStack(alignment: .leading, spacing: 4) {
                             let lines = String(decoding: report.data, as: UTF8.self).split(separator: "\n")
                             ForEach(lines.indices, id: \.self) { i in
@@ -824,22 +900,23 @@ private struct DiagnosticPanel: View {
                             }
                         }
                     } else if deleted {
-                        Text("端末内の診断履歴を削除しました。").accessibilityIdentifier("diagnosticsDeleted")
+                        Text(playText("diagnostics.deleted")).accessibilityIdentifier("diagnosticsDeleted")
                     } else {
                         ProgressView()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let report {
-                ShareLink(item: report, preview: SharePreview("フォトコトコの診断情報")) {
-                    Label("診断情報を共有", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                ShareLink(item: report, preview: SharePreview(playText("diagnostics.report"))) {
+                    Label(playText("diagnostics.share"), systemImage: "square.and.arrow.up").frame(
+                        maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
-                Button("診断情報を削除", role: .destructive) { confirming = true }
+                Button(playText("diagnostics.delete"), role: .destructive) { confirming = true }
                     .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
                     .confirmationDialog(
-                        "端末内の診断履歴を削除しますか？", isPresented: $confirming, titleVisibility: .visible
+                        playText("diagnostics.confirm"), isPresented: $confirming, titleVisibility: .visible
                     ) {
-                        Button("削除する", role: .destructive) {
+                        Button(playText("diagnostics.clear"), role: .destructive) {
                             Task {
                                 do {
                                     try await diagnostics.clear()
@@ -847,7 +924,7 @@ private struct DiagnosticPanel: View {
                                 } catch { failure = true }
                             }
                         }
-                        Button("取り消す", role: .cancel) {}
+                        Button(playText("cancel"), role: .cancel) {}
                     }
             }
         }.padding(20)
@@ -855,6 +932,6 @@ private struct DiagnosticPanel: View {
                 .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
             #endif
             .task { report = DiagnosticReport(data: await diagnostics.snapshot()) }
-            .alert("診断情報を削除できませんでした。", isPresented: $failure) { Button("閉じる") {} }
+            .alert(playText("diagnostics.error"), isPresented: $failure) { Button(playText("close")) {} }
     }
 }

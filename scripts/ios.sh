@@ -36,7 +36,8 @@ case "$action" in
     app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app
     xcrun lipo "$app/TinyHikers" -verify_arch arm64
     plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
-    test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "フォトコトコ"
+    test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "Photokotoko"
+    sh scripts/check-localizations.sh "$app"
     test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"
     test -s "$app/Assets.car"
     plutil -lint "$app/PrivacyInfo.xcprivacy"

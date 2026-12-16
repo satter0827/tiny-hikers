@@ -2,7 +2,8 @@ import XCTest
 
 @MainActor final class LaunchTests: XCTestCase {
     private func tap(_ key: String, in app: XCUIApplication) {
-        let button = app.buttons[key]
+        // A system sheet can expose a button and its label with the same identifier.
+        let button = app.buttons.matching(identifier: key).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 8), key)
         button.tap()
     }
@@ -15,10 +16,7 @@ import XCTest
     }
 
     func testDiagnostics() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments.append("-volatile-world")
-        app.launch()
+        let app = launch()
         tap("menu", in: app)
         tap("diagnostics", in: app)
         XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
@@ -30,11 +28,18 @@ import XCTest
         XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
     }
 
-    private func launch(isolated: Bool = false) -> XCUIApplication {
+    private func launch(isolated: Bool = false, language: String = "ja", large: Bool = false)
+        -> XCUIApplication
+    {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments.append("-volatile-world")
+        app.launchArguments += ["-volatile-world", "-AppleLanguages", "(\(language))"]
+        if large {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
+            ]
+        }
         if isolated { app.launchEnvironment["TEST_PLAYGROUND"] = UUID().uuidString }
         app.launch()
         XCTAssertTrue(app.buttons["photos"].waitForExistence(timeout: 15))
@@ -50,30 +55,89 @@ import XCTest
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = launch(isolated: true)
         let frame = app.buttons["photos"]
-        XCTAssertEqual(frame.label, "写真を選ぶ")
+        XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
         capture("first-launch")
         // Tap the white margin below the photo, away from the walking surface.
         frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
             .withOffset(CGVector(dx: 0, dy: 6)).tap()
-        XCTAssertEqual(frame.label, "写真を選ぶ")
+        XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
         XCTAssertFalse(app.buttons["capture"].exists)
         tap("menu", in: app)
+        XCTAssertTrue(app.staticTexts["おためしの遊び場"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Cat"].label, "ねこ山")
+        XCTAssertEqual(app.buttons["Flan"].label, "プリン島")
+        XCTAssertEqual(app.buttons["Dogs"].label, "わんこ公園")
+        capture("sample-menu")
         tap("Dogs", in: app)
         tap("back", in: app)
         let captureButton = app.buttons["capture"]
         XCTAssertTrue(captureButton.waitForNonExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        XCTAssertEqual(frame.label, "写真を選ぶ")
+        XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
         capture("first-landscape")
         // The same touch surface handles the hikers and the inside of the frame.
         let center = frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.press(
             forDuration: 0.15, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
-        XCTAssertEqual(frame.label, "写真を選ぶ")
+        XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
         center.tap()
         XCTAssertTrue(captureButton.waitForExistence(timeout: 8))
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員3人、道具0個")
+        XCTAssertEqual(frame.label, "写真を替える")
+        XCTAssertEqual(app.buttons["team"].label, "こびと")
+        XCTAssertEqual(app.buttons["tools"].label, "遊び道具")
+        XCTAssertEqual(captureButton.label, "リプレイ")
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
+    }
+
+    private func checkLanguage(
+        _ language: String, opening: String, cat: String, replay: String, save: String, large: Bool = false
+    ) {
+        let app = launch(language: language, large: large)
+        XCTAssertEqual(app.buttons["photos"].label, opening)
+        tap("menu", in: app)
+        XCTAssertTrue(app.buttons["Cat"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Cat"].label, cat)
+        tap("Cat", in: app)
+        XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["capture"].label, replay)
+        tap("capture", in: app)
+        XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["photo"].label, save)
+        for id in ["photo", "video", "close", "share"] { XCTAssertTrue(app.buttons[id].isHittable, id) }
+        capture("replay-" + language)
+        tap("close", in: app)
+    }
+
+    func testEnglish() {
+        checkLanguage(
+            "en", opening: "Choose a Photo", cat: "Cat Mountain", replay: "Replay", save: "Save Photo",
+            large: true)
+    }
+
+    func testTraditionalChinese() {
+        checkLanguage("zh-Hant", opening: "選張照片來玩", cat: "貓咪山", replay: "重播", save: "儲存照片")
+    }
+
+    func testKorean() {
+        checkLanguage("ko", opening: "사진으로 놀기", cat: "고양이 산", replay: "다시 보기", save: "사진 저장")
+    }
+
+    func testReplacePhotoFromSample() {
+        let app = launch(isolated: true)
+        tap("photos", in: app)
+        tap("tools", in: app)
+        tap("add-tent", in: app)
+        tap("tools", in: app)
+        tap("menu", in: app)
+        tap("Dogs", in: app)
+        tap("photos", in: app)
+        tap("cancel-photo", in: app)
+        XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
+        tap("photos", in: app)
+        tap("confirm-photo", in: app)
+        XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
     }
 
     func testPhotoSurvivesSamplesAndReset() {
@@ -83,12 +147,14 @@ import XCTest
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員3人、道具0個")
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
         tap("team", in: app)
         tap("add-green", in: app)
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具0個")
         tap("team", in: app)
         tap("tools", in: app)
         tap("add-tent", in: app)
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具1個")
         tap("tools", in: app)
         capture("personal-photo")
         tap("menu", in: app)
@@ -100,10 +166,15 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["back"].exists)
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員4人、道具1個")
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具1個")
         tap("menu", in: app)
+        XCTAssertEqual(app.buttons["reset"].label, "遊び場をリセット")
+        capture("play-menu")
         tap("reset", in: app)
-        tap("最初に戻す", in: app)
+        XCTAssertTrue(
+            app.staticTexts["アプリ内の写真と配置、リプレイが消えます。元の写真と保存した写真や動画は残ります。"].waitForExistence(timeout: 5))
+        capture("reset-confirmation")
+        tap("confirm-reset", in: app)
         XCTAssertTrue(app.buttons["capture"].waitForNonExistence(timeout: 5))
         app.terminate()
         app.launch()
@@ -141,17 +212,24 @@ import XCTest
         tap("capture", in: app)
         tap("play", in: app)
         tap("share", in: app)
-        XCTAssertTrue(app.buttons["写真を共有"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["動画を共有"].exists)
-        if app.buttons["取り消す"].exists {
-            tap("取り消す", in: app)
+        XCTAssertTrue(app.buttons["share-photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["share-video"].exists)
+        XCTAssertEqual(app.sheets.buttons.matching(identifier: "share-photo").firstMatch.label, "この場面を写真で共有")
+        XCTAssertEqual(
+            app.sheets.buttons.matching(identifier: "share-video").firstMatch.label, "リプレイ全体を動画で共有")
+        capture("share-choices")
+        if app.buttons["cancel-share"].exists {
+            tap("cancel-share", in: app)
         } else {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         }
-        XCTAssertTrue(app.buttons["動画を共有"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["share-video"].waitForNonExistence(timeout: 5))
         tap("close", in: app)
         tap("menu", in: app)
         tap("edit", in: app)
+        XCTAssertTrue(app.buttons["switch-tool"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["commit"].label, "完成")
+        capture("draw-path")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.6))
         start.press(
             forDuration: 0.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
@@ -160,7 +238,7 @@ import XCTest
         tap("Flan", in: app)
         capture("pudding")
         tap("menu", in: app)
-        tap("一時停止", in: app)
+        tap("toggle-pause", in: app)
         tap("tools", in: app)
         let ball = app.buttons["add-ball"]
         XCTAssertTrue(ball.waitForExistence(timeout: 5))
@@ -169,10 +247,10 @@ import XCTest
             forDuration: 0.15, thenDragTo: launch)
         let stage = app.descendants(matching: .any)["stage"]
         XCTAssertTrue(stage.waitForExistence(timeout: 5))
-        XCTAssertEqual(stage.value as? String, "隊員3人、道具2個")
+        XCTAssertEqual(stage.value as? String, "こびと3人、遊び道具2個")
         capture("seesaw-drop")
         tap("tools", in: app)
-        tap("再開", in: app)
+        tap("resume", in: app)
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("tools", in: app)
