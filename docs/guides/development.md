@@ -2,13 +2,8 @@
 
 ## 前提条件
 
-GitとRubyを使います。検査にはRubyの標準ライブラリを使用します。追加のGemやXcodeは不要です。ローカルではRuby 2.6.10で確認しています。
-ターミナルで以下のコマンドを実行し、バージョンが表示されることを確認してください。
-
-```sh
-git --version
-ruby --version
-```
+文書検査にはGitとRubyを使います。Mac版にはmacOS 15以降とSwift 6、`swift-format` を含むCommand Line ToolsまたはXcodeが必要です。
+iPhone版にはXcodeとiOS 18以降のSDK、UIテストにはiPhoneシミュレータを用意してください。
 
 ## 操作手順
 
@@ -31,16 +26,25 @@ ruby scripts/test_check_docs.rb
 検査にはGitの管理対象と、無視されていない新規ファイルを含めます。
 写真などのローカル検証素材はGitが無視する `fixtures-private/` に置き、公開用の変更から外してください。
 
+### 動作を確認する
+
+1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
+2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で利用可能な新しいランタイムのiPhoneを選び、起動、見本の選択、再生と編集のUIテストを実行します。端末を指定する場合は `SIMULATOR_ID` を設定します。
+3. `make release` で実機向けに署名なしでビルドし、arm64と写真追加の目的文を検査します。この成果物だけでは端末にインストールできません。
+4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。
+5. 実機では写真の選択、オフラインでの解析、縦横の向き、長時間の再生、写真追加の許可と拒否、共有先での再生、原本の保持を確認します。[30枚の評価](../specifications/verification.md#被写体と経路)は見本と分け、集計結果だけを記録します。
+
+チームID、端末識別子、署名ファイルをコミットしないでください。CIは署名なしのビルドまで実行します。ストアへの配布や価格の設定は行いません。
+
+### テストとカバレッジ
+
+`make test` はSwift Testingで写真の向き、経路、編集の取消、隊員の姿勢、全240フレームの時刻、動画と記念写真の一致を検査します。
+行カバレッジの下限は経路・演出90%、描画85%、画像・動画処理80%、編集状態85%、対象全体85%です。未計測のファイルがある場合も失敗します。
+SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証します。これらを含む `Sources` 全体の数値も別に表示します。
+
 ### 要件から関連箇所を探す
 
-経路生成の変更を例に、要件IDを1件指定して実行します。
-
-```sh
-ruby scripts/check_docs.rb FR-003
-```
-
-検査に成功すると、要件の状態と、要件表、設計、検証条件のファイル名と行番号が表示されます。
-要件IDが不明な場合は[要件表](../specifications/requirements.md#仕様)から探してください。
+`ruby scripts/check_docs.rb FR-003` を実行すると、要件の状態と要件表、設計、検証条件の位置が表示されます。
 
 ### 変更を提出する
 
@@ -57,6 +61,7 @@ git diff --cached
 
 ## 期待結果
 
+Mac版は `build/Tiny Hikers.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
 取得直後は `git status --short` に変更が表示されません。文書検査は `Documentation checks passed.`、検査スクリプトのテストは `Requirement checks passed.` と表示され、終了コードは `0` になります。
 
 検査は必須文書、見出し、Markdownの相対リンク、要件IDと参照先の対応、開発記録の日付と一覧への登録、YAMLの構文、空白や改行を確認します。

@@ -9,16 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make doctor check
+
+  iphone:
+    needs: mac
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make simulator
+      - run: make release
+        if: success() || failure()
+
   checks:
-    name: checks
+    needs: [mac, iphone]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check documentation and configuration
-        run: ruby scripts/check_docs.rb
-      - name: Test requirement checks
-        run: ruby scripts/test_check_docs.rb
+      - name: Verify both platforms
+        run: test "${{ needs.mac.result }}" = success && test "${{ needs.iphone.result }}" = success

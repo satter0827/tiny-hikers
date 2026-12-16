@@ -19,6 +19,10 @@ ios-paid-market-*.md
 DerivedData/
 build/
 .build/
+*.profraw
+*.profdata
+*.xcconfig.local
+*.xctestplan.local
 .swiftpm/xcode/
 xcuserdata/
 *.xcuserstate

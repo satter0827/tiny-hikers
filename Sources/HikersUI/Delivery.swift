@@ -1,0 +1,108 @@
+import HikersMedia
+import SwiftUI
+import UniformTypeIdentifiers
+
+#if os(iOS)
+    import Photos
+    import UIKit
+#else
+    import AppKit
+#endif
+
+struct Delivery: Identifiable {
+    let id = UUID()
+    let kind: Output
+    let url: URL
+
+    init(_ kind: Output) throws {
+        self.kind = kind
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Hike-" + id.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        url = folder.appendingPathComponent("ちいさな登山隊." + kind.suffix)
+    }
+
+    func discard() {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    @MainActor
+    func save() async throws -> Bool {
+        #if os(iOS)
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else { throw MediaError.permission }
+            try Task.checkCancellation()
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: kind == .video ? .video : .photo, fileURL: url, options: nil)
+            }
+        #else
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [kind == .video ? .mpeg4Movie : .jpeg]
+            panel.nameFieldStringValue = url.lastPathComponent
+            panel.canCreateDirectories = true
+            guard await panel.begin() == .OK, let destination = panel.url else { return false }
+            try FileManager.default.copyItem(at: url, to: destination)
+        #endif
+        return true
+    }
+}
+
+#if os(iOS)
+    struct Sharing: UIViewControllerRepresentable {
+        let item: Delivery
+        let finish: (Bool) -> Void
+        func makeUIViewController(context: Context) -> UIActivityViewController {
+            let controller = UIActivityViewController(activityItems: [item.url], applicationActivities: nil)
+            controller.completionWithItemsHandler = { _, _, _, error in
+                DispatchQueue.main.async { finish(error != nil) }
+            }
+            return controller
+        }
+        func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    }
+#else
+    struct Sharing: NSViewRepresentable {
+        let item: Delivery
+        let finish: (Bool) -> Void
+
+        @MainActor
+        final class Coordinator: NSObject, @preconcurrency NSSharingServicePickerDelegate,
+            NSSharingServiceDelegate
+        {
+            let parent: Sharing
+            var picker: NSSharingServicePicker?
+            init(_ parent: Sharing) { self.parent = parent }
+
+            func sharingServicePicker(
+                _ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?
+            ) {
+                if service == nil { parent.finish(false) }
+            }
+            func sharingServicePicker(
+                _ sharingServicePicker: NSSharingServicePicker,
+                delegateFor sharingService: NSSharingService
+            ) -> NSSharingServiceDelegate? { self }
+            func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+                parent.finish(false)
+            }
+            func sharingService(
+                _ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error
+            ) {
+                parent.finish((error as NSError).code != NSUserCancelledError)
+            }
+        }
+        func makeCoordinator() -> Coordinator { Coordinator(self) }
+        func makeNSView(context: Context) -> NSView {
+            let anchor = NSView()
+            let coordinator = context.coordinator
+            DispatchQueue.main.async {
+                let picker = NSSharingServicePicker(items: [item.url])
+                coordinator.picker = picker
+                picker.delegate = coordinator
+                picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            }
+            return anchor
+        }
+        func updateNSView(_ nsView: NSView, context: Context) {}
+    }
+#endif
