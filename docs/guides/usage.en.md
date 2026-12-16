@@ -20,7 +20,7 @@ Open the menu in the upper right and pick a playground.
 | Pudding Island | Put a hiker on one side of the seesaw on the spoon. Drop a ball on the other side. |
 | Pup Park | Lift the rope bridge while someone is crossing. What happens if you hang a rope underneath first? |
 
-Choose **Back** to return to your previous playground. Hikers and toys you add while trying a playground stay there.
+Choose **Back** to return to your previous playground. Hikers and toys you add in a sample disappear when you leave it.
 
 If you put a hiker or toy away just before trying a playground, you can still choose **Undo** when you get back.
 
@@ -79,7 +79,7 @@ Choose × to return to the moment you opened Replay. Quitting the app clears the
 
 Use two fingers to zoom or move the view. On Mac, you can also choose **Zoom In** from the menu and hold Option while dragging to pan. Choose **Show Full Photo** to see everything. Choose **Pause** to arrange your toys, then **Resume** to set them in motion.
 
-In VoiceOver, use **Photo Playground** actions to find hikers by their hats, tap them or give them a rope or balloon. While editing, draw a path across the middle or erase a numbered path. To build a bridge, choose the left or right end of a path for each end of the bridge.
+In VoiceOver, use **Photo Playground** actions to find hikers by their hats and tap them. You can give a hiker a rope or a balloon when they’re ready to take it. While editing, draw a path across the middle or erase a numbered path. To build a bridge, choose the left or right end of a path for each end of the bridge.
 
 ## Continue playing or return to the white frame
 
@@ -87,4 +87,10 @@ Your photo and layout are saved on your device. Even if you quit while trying a 
 
 While playing on your own photo, choose **Reset Playground** from the menu, then **Clear Playground**. This returns you to the white frame and clears the in-app photo, layout and replay. Your original photo, saved photos and videos, and sound setting stay intact.
 
-If your playground won’t open, choose **Delete Saved Game** from the menu on the white frame. Once you confirm, you can’t return to that playground. Your original photo and saved photos and videos stay intact.
+If your playground won’t open, choose **Delete Saved Game** from the menu on the white frame. You can also choose a different photo and select **Play on New Photo** to replace the saved game. Either way, you won’t be able to return to that playground. Your original photo and saved photos and videos stay intact. Choose **Cancel** to keep the saved game.
+
+## Report a problem
+
+Open **Diagnostics** from the top-right menu. Review the records, then choose **Share diagnostics** if you want to send them. They don’t include photos or file names. Send them privately and mention when the problem happened, what you did just before it and what you expected to happen.
+
+**Delete diagnostics** clears the records on this device. Your playground and photos stay intact. The app starts a new record as you play.

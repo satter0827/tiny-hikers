@@ -105,7 +105,9 @@ struct Draft {
         case saveError, peopleLimit, itemLimit, chooseEnds, bridge(Terrain.BridgeIssue)
     }
     var feedback: Feedback?
-    private(set) var awaitingReplacement = false
+    enum Replacement { case photo, unreadableSave }
+    private(set) var replacement: Replacement?
+    var awaitingReplacement: Bool { replacement != nil }
     @ObservationIgnored private var replacementTrace: Trace?
     private var personalWorld: World { home?.world ?? world }
     var hasPhoto: Bool {
@@ -299,7 +301,7 @@ struct Draft {
     private func replace(_ new: World) {
         resume()
         motion = operation()
-        world = new; awaitingReplacement = false; paused = false; ropeHint = nil
+        world = new; replacement = nil; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
@@ -320,10 +322,10 @@ struct Draft {
         guard let draft, !draft.paths.isEmpty else { return }
         let trace = Trace.current ?? operation()
         if draft.replacing {
-            if hasPhoto {
+            if hasPhoto || store?.hasManifest == true {
                 trace?.record(.replacementRequested)
                 replacementTrace = trace
-                awaitingReplacement = true
+                replacement = hasPhoto ? .photo : .unreadableSave
             } else {
                 installPhoto(draft, trace: trace)
             }
@@ -339,7 +341,7 @@ struct Draft {
 
     func resolveReplacement(accept: Bool) {
         guard awaitingReplacement, let draft else { return }
-        awaitingReplacement = false
+        replacement = nil
         defer { replacementTrace = nil }
         if accept {
             installPhoto(draft, trace: replacementTrace)
@@ -401,6 +403,16 @@ struct Draft {
         let id = game.drop(
             kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
         if id == nil && kind == .rope { ropeHint = UUID() }
+        recordPlacement(kind, id: id)
+    }
+
+    func give(_ kind: Kind, to personID: Int) {
+        guard !onFrame else { return }
+        let id = game.give(kind, to: personID)
+        recordPlacement(kind, id: id)
+    }
+
+    private func recordPlacement(_ kind: Kind, id: Int?) {
         operation()?.record(
             id == nil ? .rejected : .added, reason: .placement,
             Evidence(tick: game.tick, actor: id, kind: kind, floor: id == nil ? nil : game.actors.last?.floor)

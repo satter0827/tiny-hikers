@@ -12,6 +12,8 @@
 "photo.move" = "こびとは新しい写真に引っ越します。前の道、遊び道具、リプレイは消えます。元の写真は残ります。";
 "photo.moveHome" = "おためしを始める前のこびとが新しい写真に引っ越します。自分の写真にあった道、遊び道具、リプレイは消えます。元の写真は残ります。";
 "photo.empty" = "自分の写真にあった道、遊び道具、リプレイは消えます。元の写真は残ります。";
+"recovery.replace" = "読み込めない保存記録を新しい写真で置き換えますか？";
+"recovery.start" = "新しい写真で遊ぶ";
 "recovery.clear" = "保存記録を消す";
 "recovery.confirm" = "読み込めない保存記録を消しますか？";
 "recovery.details" = "この遊び場の続きからは遊べなくなります。元の写真と保存した写真や動画は残ります。";
@@ -127,14 +129,14 @@
 "action.store" = "%@をしまう";
 
 "diagnostics.title" = "診断情報";
-"diagnostics.retention" = "不具合の調査用に、今回と前回の起動時の記録を端末内に最大7日間保管します。";
-"diagnostics.contents" = "アプリとOSの版、端末の種類、時刻、操作や処理の結果を含みます。写真やファイル名は含みません。";
-"diagnostics.warning" = "共有先には下の記録が渡ります。公開の場への投稿はお控えください。";
+"diagnostics.retention" = "問題の原因を調べるため、今回と前回のプレイの記録をこの端末に最長7日間残します。";
+"diagnostics.contents" = "アプリとOSのバージョン、端末の種類、時刻、操作とその結果を記録します。写真やファイル名は含みません。";
+"diagnostics.warning" = "共有すると、選んだ相手に下の記録が届きます。誰でも見られる場所には投稿しないでください。";
 "diagnostics.preview" = "共有する内容（JSON）";
-"diagnostics.deleted" = "端末内の診断履歴を削除しました。";
+"diagnostics.deleted" = "この端末の診断情報を削除しました。";
 "diagnostics.report" = "フォトコトコの診断情報";
 "diagnostics.share" = "診断情報を共有";
 "diagnostics.delete" = "診断情報を削除";
-"diagnostics.confirm" = "端末内の診断履歴を削除しますか？";
+"diagnostics.confirm" = "この端末の診断情報を削除しますか？";
 "diagnostics.clear" = "削除する";
-"diagnostics.error" = "診断情報を削除できませんでした。";
+"diagnostics.error" = "診断情報を削除できませんでした。もう一度お試しください。";

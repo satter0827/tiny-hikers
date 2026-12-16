@@ -12,6 +12,8 @@
 "photo.move" = "Your hikers will move to the new photo. The old paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.moveHome" = "The hikers from your own photo will move to the new one. Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.empty" = "Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
+"recovery.replace" = "Replace the saved game that couldn’t be opened?";
+"recovery.start" = "Play on New Photo";
 "recovery.clear" = "Delete Saved Game";
 "recovery.confirm" = "Delete the saved game that couldn’t be opened?";
 "recovery.details" = "You won’t be able to return to this playground. Your original photo and saved photos and videos will stay intact.";
