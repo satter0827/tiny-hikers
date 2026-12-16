@@ -17,7 +17,7 @@ final class Delivery: Identifiable, Sendable {
     init(_ kind: Output) throws {
         self.kind = kind
         let folder = try ExportFiles.current.createDirectory()
-        url = folder.appendingPathComponent("ちいさな登山隊." + kind.suffix)
+        url = folder.appendingPathComponent("フォトコトコ." + kind.suffix)
     }
 
     // The system may dismiss a share sheet without invoking its completion.

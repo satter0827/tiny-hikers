@@ -1,93 +1,265 @@
 import HikersCore
+import HikersRendering
 import SwiftUI
 
+struct Field {
+    let rect: CGRect
+    let size: CGSize
+    let bottom: Double
+    let camera: Camera
+    var scale: Double { rect.width / size.width }
+    func point(_ p: CGPoint) -> CGPoint { Camera.map(p, in: rect, to: size) }
+}
+
 struct Stage: View {
-    let project: Project
-    let frame: Int
-    let tool: EditTool?
-    let showTrail: Bool
-    let showMask: Bool
-    let input: ([CGPoint]) -> Void
-    @ViewState private var trace: [CGPoint] = []
+    let studio: Studio
+    let field: Field
+    @Binding var building: Bool
+    @Binding var overBox: Bool
+    @Environment(\.accessibilityReduceMotion) private var quiet
+    @ViewState private var selected: Int?
+    @ViewState private var start: CGPoint?
+    @ViewState private var cameraStart: Camera?
+    @ViewState private var dragStarted = false
 
     var body: some View {
-        Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            if tool == nil, let scene = project.renderer {
-                context.withCGContext { scene.draw(frame: frame, in: $0, size: size) }
-            } else {
-                context.draw(Image(decorative: project.photo.image, scale: 1), in: rect)
+        let frame = studio.frame
+        let photo = Image(decorative: studio.draft?.image ?? studio.world.image, scale: 1)
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            photo.resizable().frame(width: field.rect.width, height: field.rect.height)
+                .position(x: field.rect.midX, y: field.rect.midY)
+            Canvas { context, _ in
+                context.translateBy(x: field.rect.minX, y: field.rect.minY)
+                context.scaleBy(x: field.scale, y: field.scale)
+                context.clip(to: Path(CGRect(origin: .zero, size: field.size)))
+                if let draft = studio.draft {
+                    for path in draft.paths { trace(path.points, &context, draft.erase ? .orange : .mint) }
+                    trace(draft.stroke, &context, .yellow)
+                } else {
+                    context.withCGContext { SceneRenderer.sprites(frame, in: $0, reduceMotion: quiet) }
+                    if building {
+                        for r in studio.game.paths { trace(r.points, &context, .white) }
+                        if let anchor = studio.anchor {
+                            context.fill(
+                                Path(
+                                    ellipseIn: CGRect(x: anchor.x - 8, y: anchor.y - 8, width: 16, height: 16)
+                                ), with: .color(.yellow))
+                        }
+                    }
+                    if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
+                        let p = a.center
+                        context.stroke(
+                            Path(
+                                roundedRect: CGRect(x: p.x - 32, y: p.y - 39, width: 64, height: 78),
+                                cornerRadius: 10), with: .color(.yellow),
+                            style: StrokeStyle(lineWidth: 3, dash: [12, 7]))
+                    }
+                }
             }
-            if showMask || tool == .subject, let map = project.photo.subjects {
-                let sx = size.width / Double(map.width), sy = size.height / Double(map.height)
-                var mask = Path()
-                for y in 0..<map.height {
-                    var x = 0
-                    while x < map.width {
-                        let from = x
-                        let id = map.labels[y * map.width + x]
-                        repeat { x += 1 } while x < map.width && map.labels[y * map.width + x] == id
-                        if id != 0 && (showMask || id == project.subject) {
-                            mask.addRect(
-                                CGRect(
-                                    x: Double(from) * sx, y: Double(y) * sy, width: Double(x - from) * sx,
-                                    height: sy))
+            if !studio.reviewing { controls }
+        }.clipped()
+            .onDisappear { cancel() }
+    }
+
+    @ViewBuilder private var controls: some View {
+        let surface = input.accessibilityElement(children: .ignore).accessibilityIdentifier("stage")
+        if let draft = studio.draft {
+            surface.accessibilityLabel("足場を描く")
+                .accessibilityValue("足場\(draft.paths.count)本")
+                .accessibilityActions {
+                    Button("写真の中央に足場を追加") {
+                        let size = field.size
+                        studio.draft?.stroke = [0.15, 0.85].map {
+                            CGPoint(x: size.width * $0, y: size.height / 2)
+                        }
+                        studio.draft?.erase = false
+                        studio.draft?.finish()
+                    }
+                    ForEach(draft.paths.indices, id: \.self) { i in
+                        Button("足場\(i+1)を消す") {
+                            if studio.draft?.paths.indices.contains(i) == true {
+                                studio.draft?.paths.remove(at: i)
+                            }
                         }
                     }
                 }
-                context.fill(mask, with: .color(.mint.opacity(0.32)))
-            }
-            if tool != nil || showTrail {
-                let points = trace.isEmpty ? project.trail?.points ?? [] : trace
-                let positions = points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
-                guard let end = positions.last, let start = positions.first else { return }
-                var path = Path()
-                path.addLines(positions)
-                context.stroke(
-                    path, with: .color(.black.opacity(0.5)), style: StrokeStyle(lineWidth: 5, lineCap: .round)
-                )
-                context.stroke(
-                    path, with: .color(.white),
-                    style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 6]))
-                context.fill(
-                    Path(ellipseIn: CGRect(x: start.x - 5, y: start.y - 5, width: 10, height: 10)),
-                    with: .color(.white))
-                context.draw(
-                    Text(Image(systemName: "flag.fill")).font(.title2).foregroundColor(.red),
-                    at: end, anchor: .bottomLeading)
-            }
-        }
-        .aspectRatio(project.photo.aspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            if tool != nil {
-                GeometryReader { proxy in
-                    Color.clear.contentShape(Rectangle()).gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { event in
-                                guard let point = Self.normalize(event.location, in: proxy.size) else {
-                                    return
-                                }
-                                if tool == .trace { trace.append(point) }
-                            }
-                            .onEnded { event in
-                                defer { trace = [] }
-                                guard let p = Self.normalize(event.location, in: proxy.size) else {
-                                    input([]); return
-                                }
-                                input(tool == .trace ? trace + [p] : [p])
-                            })
+        } else if building {
+            surface.accessibilityLabel(studio.anchor == nil ? "橋の始点" : "橋の終点")
+                .accessibilityActions {
+                    ForEach(studio.game.paths.indices, id: \.self) { i in
+                        let ridge = studio.game.paths[i]
+                        Button("足場\(i+1)の左端") { bridge(at: ridge.at(ridge.left)) }
+                        Button("足場\(i+1)の右端") { bridge(at: ridge.at(ridge.right)) }
+                    }
                 }
-            }
+        } else {
+            let people = studio.game.population
+            surface.accessibilityLabel("写真の遊び場")
+                .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
+                .accessibilityActions {
+                    ForEach(studio.game.actors) { actor in
+                        Button("\(actor.kind.name)\(actor.id)をタップ") { studio.game.tap(actor.id) }
+                    }
+                }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tool == nil ? "登山隊のプレビュー" : "コースの編集")
-        .accessibilityIdentifier("stage")
     }
 
-    static func normalize(_ p: CGPoint, in size: CGSize) -> CGPoint? {
-        guard size.width > 0, size.height > 0, p.x >= 0, p.y >= 0, p.x <= size.width, p.y <= size.height
-        else { return nil }
-        return CGPoint(x: p.x / size.width, y: p.y / size.height)
+    private func bridge(at point: CGPoint) {
+        studio.bridgePoint(point)
+        if studio.anchor == nil { building = false }
+    }
+
+    private func trace(_ line: [CGPoint], _ c: inout GraphicsContext, _ color: Color) {
+        var path = Path(); path.addLines(line)
+        c.stroke(path, with: .color(.black.opacity(0.6)), lineWidth: 5 / field.scale)
+        c.stroke(
+            path, with: .color(color),
+            style: StrokeStyle(lineWidth: 3 / field.scale, dash: [6 / field.scale, 3 / field.scale]))
+    }
+
+    @ViewBuilder private var input: some View {
+        #if os(iOS)
+            FingerSurface(move: move, end: end, cancel: cancel, zoom: zoom)
+        #else
+            Color.clear.contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0).onChanged { event in
+                        if NSEvent.modifierFlags.contains(.option) || cameraStart != nil {
+                            zoom(1, event.translation)
+                        } else {
+                            move(event.location, event.velocity)
+                        }
+                    }.onEnded { event in end(event.location, event.velocity) }
+                )
+                .simultaneousGesture(
+                    MagnifyGesture().onChanged { zoom($0.magnification, .zero) }.onEnded { _ in cancel() })
+        #endif
+    }
+
+    private func zoom(_ scale: Double, _ delta: CGSize) {
+        guard studio.draft == nil, studio.game.grabbed == nil else { return }
+        if cameraStart == nil { studio.game.obstacle = nil; cameraStart = field.camera }
+        guard let original = cameraStart else { return }
+        studio.camera = Camera(
+            zoom: (original.zoom * scale).bounded(1, 6),
+            offset: CGSize(
+                width: original.offset.width + delta.width, height: original.offset.height + delta.height))
+    }
+
+    private func move(_ location: CGPoint, _ speed: CGSize) {
+        let p = field.point(location)
+        if studio.draft != nil {
+            if field.rect.contains(location) {
+                studio.draft?.stroke.append(Terrain.confined(p, in: field.size))
+            }
+            return
+        }
+        if building || cameraStart != nil { return }
+        if start == nil {
+            start = location; selected = studio.game.hit(at: p, radius: 22 / field.scale)
+        }
+        guard let start else { return }
+        if let id = selected {
+            if !dragStarted && start.distance(to: location) >= 5 { studio.game.grab(id); dragStarted = true }
+            if dragStarted {
+                overBox = location.y >= field.bottom
+                studio.game.drag(
+                    to: p.offset(0, -10 / field.scale),
+                    velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
+            }
+        } else {
+            studio.game.obstacle = p
+        }
+    }
+    private func end(_ location: CGPoint, _ speed: CGSize) {
+        defer { cancel() }
+        if cameraStart != nil { return }
+        if studio.draft != nil { studio.draft?.finish(); return }
+        let p = field.point(location)
+        if building {
+            bridge(at: p)
+        } else if let selected {
+            if dragStarted {
+                if location.y >= field.bottom {
+                    studio.putAway(selected)
+                } else {
+                    studio.game.release(
+                        velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
+                }
+            } else {
+                studio.game.tap(selected)
+            }
+        } else if let start, start.distance(to: location) < 7 {
+            studio.game.call(to: p)
+        }
+    }
+    private func cancel() {
+        studio.game.release(); studio.draft?.stroke = []
+        cameraStart = nil; start = nil; selected = nil; dragStarted = false; overBox = false
     }
 }
+
+#if os(iOS)
+    private struct FingerSurface: UIViewRepresentable {
+        let move: (CGPoint, CGSize) -> Void
+        let end: (CGPoint, CGSize) -> Void
+        let cancel: () -> Void
+        let zoom: (Double, CGSize) -> Void
+
+        func makeUIView(context: Context) -> Surface {
+            let v = Surface()
+            v.isMultipleTouchEnabled = true
+            v.events = self
+            return v
+        }
+        func updateUIView(_ view: Surface, context: Context) { view.events = self }
+
+        final class Surface: UIView {
+            var events: FingerSurface?
+            private var previous: CGPoint?
+            private var timestamp = 0.0
+            private var speed = CGSize.zero
+            private var pair: (CGPoint, Double)?
+
+            private func update(_ touches: Set<UITouch>, _ event: UIEvent?) {
+                let active =
+                    event?.touches(for: self)?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? []
+                if active.count >= 2 {
+                    let a = active.first!.location(in: self), b = active.dropFirst().first!.location(in: self)
+                    let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                    let d = max(1, a.distance(to: b))
+                    if pair == nil { pair = (mid, d) }
+                    if let (center, baseline) = pair {
+                        events?.zoom(d / baseline, CGSize(width: mid.x - center.x, height: mid.y - center.y))
+                    }
+                } else if pair == nil, let t = touches.first {
+                    let p = t.location(in: self)
+                    let dt = max(0.008, t.timestamp - timestamp)
+                    if let previous {
+                        speed = CGSize(width: (p.x - previous.x) / dt, height: (p.y - previous.y) / dt)
+                    }
+                    previous = p; timestamp = t.timestamp; events?.move(p, speed)
+                }
+            }
+            override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+                update(touches, event)
+            }
+            override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+                update(touches, event)
+            }
+            override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+                if let touch = touches.first, pair == nil {
+                    events?.end(touch.location(in: self), touch.timestamp - timestamp > 0.09 ? .zero : speed)
+                }
+                if event?.touches(for: self)?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }
+                ) == true {
+                    return
+                }
+                clear()
+            }
+            override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { clear() }
+            private func clear() { events?.cancel(); pair = nil; previous = nil; speed = .zero }
+        }
+    }
+#endif

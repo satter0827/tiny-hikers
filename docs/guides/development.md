@@ -29,19 +29,19 @@ ruby scripts/test_check_docs.rb
 ### 動作を確認する
 
 1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
-2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で起動、見本の選択、再生、山頂の移動、短い線を描いた後の再入力を検査します。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
+2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で起動、隊員と道具の追加、撮影、共有の取消、足場の編集、見本の切り替えを検査します。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
 3. `make release` で実機向けに署名なしでビルドし、arm64と写真追加の目的文を検査します。この成果物だけでは端末にインストールできません。
 4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。
 5. 実機では写真の選択、オフラインでの解析、縦横の向き、長時間の再生、写真追加の許可と拒否、共有先での再生、原本の保持を確認します。[30枚の評価](../specifications/verification.md#被写体と経路)は見本と分け、集計結果だけを記録します。
 
 チームID、端末識別子、署名ファイルをコミットしないでください。CIは署名なしのビルドまで実行します。ストアへの配布や価格の設定は行いません。
 
-シミュレータでVisionが起動できない場合は、色の境界が明瞭な写真で自動登山を確認します。複数の被写体を選び直す操作と自動成功率は、Visionが動くMacと実機で確認してください。
+シミュレータでVisionが起動できない場合は、色の境界が明瞭な写真で自動登山を確認します。複数の被写体から足場を作る処理と自動成功率は、Visionが動くMacと実機で確認してください。
 
 ### テストとカバレッジ
 
-`make test` はSwift Testingで写真の向き、経路、編集の取消、隊員の姿勢、全240フレームの時刻、動画と記念写真の一致を検査します。
-行カバレッジの下限は経路・演出90%、描画85%、画像・動画処理80%、編集状態85%、対象全体85%です。未計測のファイルがある場合も失敗します。
+`make test` はSwift Testingで写真の向き、足場、行動、操作、配置の復元、最大240コマの時刻、動画と記念写真の一致を検査します。
+行カバレッジの下限は足場・行動90%、描画85%、画像・動画処理80%、編集状態85%、対象全体85%です。未計測のファイルがある場合も失敗します。
 SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証します。これらを含む `Sources` 全体の数値も別に表示します。
 
 ### 要件から関連箇所を探す
@@ -63,7 +63,8 @@ git diff --cached
 
 ## 期待結果
 
-Mac版は `build/Tiny Hikers.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
+同梱の写真とドット絵はSwiftPMのリソースです。Mac版は `build/フォトコトコ.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
+アイコンの原本は [Photokotoko.png](../../App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png) です。iPhone版はXcodeで取り込み、Mac版はビルド時に同じ画像からICNSを生成します。
 取得直後は `git status --short` に変更が表示されません。文書検査は `Documentation checks passed.`、検査スクリプトのテストは `Requirement checks passed.` と表示され、終了コードは `0` になります。
 
 検査は必須文書、見出し、Markdownの相対リンク、要件IDと参照先の対応、開発記録の日付と一覧への登録、YAMLの構文、空白や改行を確認します。

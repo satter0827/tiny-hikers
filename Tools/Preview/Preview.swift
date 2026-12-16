@@ -4,8 +4,9 @@ import SwiftUI
 @main
 struct Preview: App {
     var body: some SwiftUI.Scene {
-        Window("ちいさな登山隊", id: "studio") {
-            HikersView().frame(minWidth: 530, minHeight: 610)
-        }.defaultSize(width: 620, height: 820).windowResizability(.contentMinSize)
+        Window("フォトコトコ - 写真を歩くこびと", id: "studio") {
+            HikersView().frame(minWidth: 360, minHeight: 530)
+        }.windowStyle(.hiddenTitleBar).defaultSize(width: 407, height: 882).windowResizability(
+            .contentMinSize)
     }
 }
