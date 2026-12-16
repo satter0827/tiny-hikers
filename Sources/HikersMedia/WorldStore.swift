@@ -72,28 +72,52 @@ public struct WorldStore: Sendable {
     }
 
     private func savedState() throws -> World.State {
-        let data = try Data(contentsOf: manifest)
+        try decodeState(Data(contentsOf: manifest))
+    }
+
+    private func decodeState(_ data: Data, trace: Trace? = nil) throws -> World.State {
         let decoder = JSONDecoder()
         do {
             return try decoder.decode(World.State.self, from: data)
         } catch {
             let saved = try decoder.decode(NumberedSave.self, from: data)
-            return World.State(game: try saved.game.convert(), id: saved.id, original: saved.original)
+            let game = try saved.game.convert()
+            trace?.record(.layoutConverted)
+            return World.State(game: game, id: saved.id, original: saved.original)
         }
     }
 
     public func read() throws -> World {
-        let state = try savedState()
-        guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw MediaError.photo }
-        try validate(state.game, image: image)
-        return World(state: state, image: image)
+        let trace = Trace.current
+        trace?.record(.restoreStarted)
+        var stage = Reason.manifestRead
+        do {
+            let data = try Data(contentsOf: manifest)
+            stage = .manifestDecode
+            let state = try decodeState(data, trace: trace)
+            stage = .imageRead
+            guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
+                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            else { throw MediaError.photo }
+            try validate(state.game, image: image, stage: &stage)
+            trace?.record(.restored, .notice, Evidence(tick: state.game.tick, count: state.game.paths.count))
+            return World(state: state, image: image)
+        } catch {
+            if stage == .manifestRead && (error as? CocoaError)?.code == .fileReadNoSuchFile {
+                trace?.record(.restoreMissing, reason: stage)
+            } else {
+                trace?.record(.restoreFailed, .error, reason: stage, error: error)
+            }
+            throw error
+        }
     }
 
-    private func validate(_ game: Simulation, image: CGImage) throws {
+    private func validate(_ game: Simulation, image: CGImage, stage: inout Reason) throws {
+        stage = .validation
+        guard game.isRestorable else { throw MediaError.photo }
+        stage = .dimensions
         let shortSide = min(game.size.width, game.size.height)
-        guard game.isRestorable, (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
+        guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
             Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
                 == game.size
         else {
@@ -103,14 +127,28 @@ public struct WorldStore: Sendable {
 
     public func write(_ world: World) throws {
         guard case .photo(let image) = world.background else { return }
-        var state = world.state
+        var stage = Reason.validation
+        do {
+            try save(world.state, image: image, stage: &stage)
+            Trace.current?.record(.saved, Evidence(tick: world.state.game.tick))
+        } catch {
+            Trace.current?.record(
+                .saveFailed, .error, reason: stage, error: error, Evidence(tick: world.state.game.tick))
+            throw error
+        }
+    }
+
+    private func save(_ snapshot: World.State, image: CGImage, stage: inout Reason) throws {
+        var state = snapshot
         state.game.cancelTouch()
-        try validate(state.game, image: image)
+        try validate(state.game, image: image, stage: &stage)
+        stage = .directory
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var location = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
+        stage = .backup
         try location.setResourceValues(values)
         let url = file(state.id)
         // Keep ownership of earlier copies across a failed deletion or an interrupted cleanup.
@@ -119,24 +157,36 @@ public struct WorldStore: Sendable {
         if let previous { retired.insert(previous.id) }
         retired = retired.filter { $0 != state.id && manager.fileExists(atPath: file($0).path) }
         state.pendingRemoval = retired.isEmpty ? nil : retired
+        stage = .manifestEncode
         let encoded = try JSONEncoder().encode(state)
         let creating = !manager.fileExists(atPath: url.path)
         if creating {
+            stage = .imageEncode
             let data = NSMutableData()
             guard
                 let target = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
             else { throw MediaError.encode }
             CGImageDestinationAddImage(target, image, nil)
             guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
+            stage = .imageWrite
             try (data as Data).write(to: url, options: .atomic)
         }
         do {
+            stage = .manifestWrite
             try encoded.write(to: manifest, options: .atomic)
         } catch {
-            if creating { try? manager.removeItem(at: url) }
+            if creating {
+                do { try manager.removeItem(at: url) } catch {
+                    Trace.current?.record(.cleanupFailed, .notice, reason: .cleanup, error: error)
+                }
+            }
             throw error
         }
-        for id in retired { try? removePhoto(id) }
+        for id in retired {
+            do { try removePhoto(id) } catch {
+                Trace.current?.record(.cleanupFailed, .notice, reason: .cleanup, error: error)
+            }
+        }
     }
 
     public func clear() throws {

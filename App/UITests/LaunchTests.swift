@@ -15,6 +15,19 @@ import XCTest
         add(image)
     }
 
+    func testDiagnostics() {
+        let app = launch()
+        tap("menu", in: app)
+        tap("diagnostics", in: app)
+        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
+        tap("deleteDiagnostics", in: app)
+        tap("削除する", in: app)
+        XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shareDiagnostics"].exists)
+        tap("closeDiagnostics", in: app)
+        XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
+    }
+
     private func launch(isolated: Bool = false, language: String = "ja", large: Bool = false)
         -> XCUIApplication
     {

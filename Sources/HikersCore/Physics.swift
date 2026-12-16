@@ -121,6 +121,8 @@ extension Simulation {
         if let foot {
             let speed = a.velocity
             a.land(foot, continuing: true)
+            Trace.current?.record(
+                .landed, reason: .contact, Evidence(tick: tick, actor: a.id, floor: foot.index))
             if !a.kind.person && !a.kind.loose {
                 if a.kind == .rope { a.length = ropeLength(at: foot.point) }
                 a.effect = Play.landingDuration
@@ -192,6 +194,9 @@ extension Simulation {
                 actors[j].launch(
                     CGPoint(x: direction * min(190, 70 + strength * 0.19), y: -min(245, 95 + strength * 0.24))
                 )
+                Trace.current?.record(
+                    .supportChanged, reason: .impact,
+                    Evidence(tick: tick, actor: b.id, related: a.id, previousFloor: b.floor, action: .air))
                 actors[j].contactDelay = 0.20
                 if !landed {
                     actors[i].velocity.x *= -0.46
@@ -205,6 +210,9 @@ extension Simulation {
     }
 
     mutating func bounce(_ a: inout Actor, _ i: Int, speed: CGPoint = .zero) {
+        Trace.current?.record(
+            .bounced, reason: .contact,
+            Evidence(tick: tick, actor: a.id, related: actors[i].id, previousFloor: a.floor))
         let offset = (a.position.x - actors[i].position.x) / Play.padRadius
         let lift = min(Play.maxLift, 415 + max(0, speed.y) * 0.54)
         let direction = abs(offset) < 0.08 && speed.x == 0 ? a.facing * 0.13 : offset

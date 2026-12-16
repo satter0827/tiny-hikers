@@ -219,7 +219,7 @@ struct Stage: View {
                 .accessibilityValue(playText.counts(people: people, toys: studio.game.actors.count - people))
                 .accessibilityActions {
                     if studio.onFrame {
-                        Button(playText("stage.call")) { studio.game.call(to: Simulation.printBounds.origin) }
+                        Button(playText("stage.call")) { studio.call(to: Simulation.printBounds.origin) }
                     }
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
                         let name = playText.name(actor, in: studio.game.actors)
@@ -230,7 +230,7 @@ struct Stage: View {
                             actor.kind == .balloon
                             ? playText("action.pop", name) : playText("action.tap", name)
                         Button(riding ? playText("action.release", name) : action) {
-                            studio.game.tap(actor.id)
+                            studio.tap(actor.id)
                         }
                         if actor.kind.person && !studio.onFrame {
                             Button(playText("action.balloon", name)) {
@@ -329,10 +329,10 @@ struct Stage: View {
         motion.sample(location, at: time)
         if start.distance(to: location) >= 5 { moved = true }
         if let id = selected {
-            if !dragStarted && moved { studio.game.grab(id); dragStarted = true }
+            if !dragStarted && moved { studio.grab(id); dragStarted = true }
             if dragStarted {
                 overBox = field.bin.contains(location)
-                studio.game.drag(
+                studio.drag(
                     to: p.offset(0, -10 / field.scale),
                     feeling: motion.feeling, paused: studio.paused)
             }
@@ -354,25 +354,25 @@ struct Stage: View {
                     selected, overDock: field.bin.contains(location),
                     velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
             } else if studio.game.continuingCall(near: p) {
-                studio.game.call(to: p)
+                studio.call(to: p)
             } else {
-                studio.game.tap(selected)
+                studio.tap(selected)
             }
         } else if let start {
             motion.sample(location, at: time)
             let tap = !studio.game.pressing && start.distance(to: location) < 7
-            studio.game.release(velocity: motion.velocity(scale: field.scale))
+            studio.release(velocity: motion.velocity(scale: field.scale))
             if tap && !moved {
                 if studio.onFrame && field.photoRect.contains(start) {
                     if field.photoRect.contains(location) { selectPhoto() }
                 } else {
-                    studio.game.call(to: p)
+                    studio.call(to: p)
                 }
             }
         }
     }
     private func cancel() {
-        studio.game.cancelTouch(); studio.draft?.stroke = []
+        studio.release(interrupted: true); studio.draft?.stroke = []
         clear()
     }
     private func clear() {

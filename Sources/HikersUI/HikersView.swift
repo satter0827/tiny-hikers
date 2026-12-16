@@ -4,6 +4,7 @@ import HikersMedia
 import HikersRendering
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 typealias ViewState<Value> = SwiftUI.State<Value>
 
@@ -20,6 +21,13 @@ public struct HikersView: View {
     @ViewState private var ticker = Timer.publish(
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
     ).autoconnect()
+    private static let temporary = ProcessInfo.processInfo.arguments.contains("-volatile-world")
+    private static let diagnostics = Diagnostics(
+        directory: URL.applicationSupportDirectory.appending(
+            path: temporary
+                ? "com.satter0827.TinyHikers/UITestDiagnostics" : "com.satter0827.TinyHikers/Diagnostics",
+            directoryHint: .isDirectory))
+    @ViewState private var showingDiagnostics = false
     private static let checkpointInterval = 5.0
     @ViewState private var studio: Studio
     @AppStorage("sound") private var audible = false
@@ -60,7 +68,7 @@ public struct HikersView: View {
                 store = WorldStore(directory: URL.temporaryDirectory.appending(path: id.uuidString))
             }
         #endif
-        _studio = State(initialValue: Studio(store: store))
+        _studio = State(initialValue: Studio(store: store, diagnostics: Self.diagnostics))
         if store?.directory != WorldStore.local.directory {
             _audible = AppStorage(
                 wrappedValue: false, "sound", store: UserDefaults(suiteName: "PlaygroundTests"))
@@ -77,19 +85,24 @@ public struct HikersView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
         .onReceive(ticker) { _ in
-            guard phase == .active, !busy, !options, !photos, !files, !reset, !choosingShare, message == nil
+            guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
+                !choosingShare, message == nil
             else {
+                studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
                 return
             }
             if studio.advance(now: now) && audible { sound.play() }
             if now - lastCheckpoint >= Self.checkpointInterval && !studio.frozen && studio.game.grabbed == nil
             {
-                checkpoint()
+                checkpoint(.timer)
             }
         }
         .onChange(of: phase) { _, new in
             studio.interrupt()
-            if new != .active { checkpoint(); sound.stop() }
+            if new != .active { checkpoint(.phase); sound.stop() }
+            Trace(Self.diagnostics).record(
+                new == .active ? .active : new == .background ? .background : .inactive,
+                .notice, Evidence(tick: studio.game.tick))
         }
         .onChange(of: studio.game.grabbed) { _, id in
             if id != nil { pulse += 1 }
@@ -112,7 +125,9 @@ public struct HikersView: View {
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
             case .success(let url): openFile(url)
-            case .failure: message = playText("error.open")
+            case .failure(let error):
+                Trace(Self.diagnostics).record(.photoFailed, .error, reason: .picker, error: error)
+                message = playText("error.open")
             }
         }
         #if os(macOS)
@@ -124,14 +139,19 @@ public struct HikersView: View {
             }
             .overlay(alignment: .bottom) {
                 if let shared {
-                    Sharing(item: shared, finish: endSharing).frame(width: 1, height: 1).id(shared.id)
+                    Sharing(item: shared, finish: endSharing).onDisappear {
+                        shared.trace?.record(.shareDismissed)
+                    }.frame(width: 1, height: 1).id(shared.id)
                 }
             }
         #else
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
-            .sheet(item: $shared) { item in Sharing(item: item, finish: endSharing) }
+            .sheet(item: $shared) { item in
+                Sharing(item: item, finish: endSharing).onDisappear { item.trace?.record(.shareDismissed) }
+            }
         #endif
+        .sheet(isPresented: $showingDiagnostics) { DiagnosticPanel(diagnostics: Self.diagnostics) }
         .alert(
             message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
         ) {
@@ -169,13 +189,18 @@ public struct HikersView: View {
             Text(playText(studio.onFrame ? "recovery.details" : "reset.details"))
         }
         .onDisappear {
-            studio.interrupt(); checkpoint(); cancelTask(); shared = nil; sound.stop()
+            studio.interrupt(); checkpoint(.exit); cancelTask(); shared = nil; sound.stop()
+            Trace(Self.diagnostics).record(.disappeared)
         }
     }
 
-    private func checkpoint() {
+    private func checkpoint(_ trigger: Reason) {
         lastCheckpoint = now
-        do { try studio.checkpoint(); saveFailed = false } catch {
+        do {
+            try studio.checkpoint(trigger)
+            if saveFailed { Trace(Self.diagnostics).record(.saveRecovered, .notice) }
+            saveFailed = false
+        } catch {
             if !saveFailed { message = playText.feedback(.saveError) }
             saveFailed = true
         }
@@ -335,7 +360,7 @@ public struct HikersView: View {
             .onChange(of: studio.world.state.id) {
                 dismissTools(); overBox = false; saveFailed = false
             }
-            .onChange(of: studio.game.actors.map(\.id)) { checkpoint() }
+            .onChange(of: studio.game.actors.map(\.id)) { checkpoint(.actors) }
             .onChange(of: studio.feedback) {
                 if let feedback = studio.feedback {
                     message = playText.feedback(feedback); studio.feedback = nil
@@ -379,7 +404,7 @@ public struct HikersView: View {
 
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let height: Double = studio.onFrame ? (canReset ? 296 : 240) : 560
+        let height: Double = studio.onFrame ? (canReset ? 352 : 296) : 616
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
@@ -416,7 +441,7 @@ public struct HikersView: View {
                             studio.paused.toggle()
                         }.accessibilityIdentifier("toggle-pause")
                         option(playText("gather"), "person.3.fill") {
-                            studio.game.call(
+                            studio.call(
                                 to: field.point(CGPoint(x: area.width / 2, y: field.bottom / 2)), all: true)
                         }
                         option(playText("path.edit"), "pencil") {
@@ -448,6 +473,10 @@ public struct HikersView: View {
                         ) { reset = true }
                         .accessibilityIdentifier("reset")
                     }
+                    option(playText("diagnostics.title"), "stethoscope") {
+                        studio.interrupt(); showingDiagnostics = true
+                    }
+                    .accessibilityIdentifier("diagnostics")
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             .frame(
@@ -642,7 +671,9 @@ public struct HikersView: View {
             if needsPath { Text(playText("path.start")).font(.headline) }
             Text(playText("path.\(draft.instruction.rawValue)")).font(.subheadline.bold())
             HStack {
-                Button(playText("cancel")) { studio.draft = nil }.accessibilityIdentifier("cancel")
+                Button(playText("cancel")) {
+                    studio.draft = nil; Trace(Self.diagnostics).record(.cancelled, reason: .edit)
+                }.accessibilityIdentifier("cancel")
                 if needsPath {
                     #if os(macOS)
                         Menu(playText("photo.other")) {
@@ -659,7 +690,7 @@ public struct HikersView: View {
                         }.accessibilityIdentifier("switch-tool")
                     }
                     Button(playText("path.done")) {
-                        studio.commit(); if !draft.replacing { checkpoint() }
+                        studio.commit(); if !draft.replacing { checkpoint(.edit) }
                     }.disabled(empty).accessibilityIdentifier("commit")
                 }
             }.buttonStyle(.bordered).controlSize(.regular).frame(minHeight: 44)
@@ -743,15 +774,25 @@ public struct HikersView: View {
     private func load(original: URL? = nil, _ data: @escaping @Sendable () async throws -> Data) {
         cancelTask()
         loading = true
+        let trace = Trace(Self.diagnostics)
+        let source = original == nil ? Reason.picker : .file
+        trace.record(.photoStarted, .notice, reason: source)
         task = Task {
+            var stage = source
             defer { if !Task.isCancelled { loading = false } }
             do {
                 try Task.checkCancellation()
-                let photo = try await Photo.load(data())
+                let bytes = try await data()
+                stage = .decode
+                let photo = try await trace.measure("Photo analysis") { try await Photo.load(bytes) }
                 try Task.checkCancellation()
                 studio.importPhoto(
                     photo.image, original: original, paths: photo.paths)
             } catch {
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage); return
+                }
+                trace.record(.photoFailed, .error, reason: stage, error: error)
                 if !Task.isCancelled { message = playText("error.open") }
             }
         }
@@ -765,35 +806,52 @@ public struct HikersView: View {
         let frame = studio.index
         let effects = audible
         exporting = true
+        let trace = Trace(Self.diagnostics)
+        trace.record(
+            .exportStarted, .notice, reason: kind == .video ? .video : .photo,
+            Evidence(tick: studio.game.tick, count: frames.count, sound: effects, share: share))
         task = Task {
+            var stage = Reason.directory
             defer { if !Task.isCancelled { exporting = false } }
             do {
-                let item = try Delivery(kind)
+                let item = try Delivery(kind, trace: trace)
                 var handedOff = false
                 defer { if !handedOff { item.discard() } }
-                try await Export(renderer, frames: frames).write(
-                    kind, to: item.url, sound: effects, frame: frame)
+                stage = .render
+                try await trace.measure("Encode") {
+                    try await Export(renderer, frames: frames).write(
+                        kind, to: item.url, sound: effects, frame: frame)
+                }
                 try Task.checkCancellation()
                 if share {
+                    trace.record(.sharePresented, reason: .share)
                     shared = item
                     handedOff = true
                 } else {
                     // Once the system owns the save, it controls cancellation.
+                    stage = .save
                     saving = true
                     exporting = false
                     defer { saving = false }
                     if try await item.save(protecting: studio.original) {
+                        trace.record(.delivered, .notice, reason: .save)
                         message = kind == .video ? playText("saved.video") : playText("saved.photo")
+                    } else {
+                        trace.record(.cancelled, reason: .save)
                     }
                 }
             } catch is Delivery.OriginalFile {
+                trace.record(.rejected, .notice, reason: .original)
                 message = playText("error.original")
             } catch MediaError.permission {
+                trace.record(.rejected, .notice, reason: .permission)
                 message = playText("error.permission", playText("app.name"))
             } catch {
-                if !Task.isCancelled {
-                    message = share ? playText("error.export") : playText("error.save")
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage); return
                 }
+                if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
+                if !Task.isCancelled { message = share ? playText("error.export") : playText("error.save") }
             }
         }
     }
@@ -801,5 +859,79 @@ public struct HikersView: View {
     private func endSharing(_ item: Delivery, _ failed: Bool) {
         guard item.finishSharing(current: &shared) else { return }
         if failed { message = playText("error.share") }
+    }
+}
+
+private struct DiagnosticReport: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { $0.data }
+            .suggestedFileName("Photokotoko-diagnostics.json")
+    }
+}
+
+private struct DiagnosticPanel: View {
+    let diagnostics: Diagnostics
+    @Environment(\.dismiss) private var dismiss
+    @State private var report: DiagnosticReport?
+    @State private var confirming = false
+    @State private var failure = false
+    @State private var deleted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(playText("diagnostics.title")).font(.title2.bold())
+                Spacer()
+                Button(playText("close")) { dismiss() }.accessibilityIdentifier("closeDiagnostics")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(playText("diagnostics.retention"))
+                    Text(playText("diagnostics.contents"))
+                    Text(playText("diagnostics.warning"))
+                    if let report {
+                        Text(playText("diagnostics.preview")).font(.headline)
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            let lines = String(decoding: report.data, as: UTF8.self).split(separator: "\n")
+                            ForEach(lines.indices, id: \.self) { i in
+                                Text(verbatim: String(lines[i])).font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if deleted {
+                        Text(playText("diagnostics.deleted")).accessibilityIdentifier("diagnosticsDeleted")
+                    } else {
+                        ProgressView()
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let report {
+                ShareLink(item: report, preview: SharePreview(playText("diagnostics.report"))) {
+                    Label(playText("diagnostics.share"), systemImage: "square.and.arrow.up").frame(
+                        maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
+                Button(playText("diagnostics.delete"), role: .destructive) { confirming = true }
+                    .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
+                    .confirmationDialog(
+                        playText("diagnostics.confirm"), isPresented: $confirming, titleVisibility: .visible
+                    ) {
+                        Button(playText("diagnostics.clear"), role: .destructive) {
+                            Task {
+                                do {
+                                    try await diagnostics.clear()
+                                    deleted = true; self.report = nil
+                                } catch { failure = true }
+                            }
+                        }
+                        Button(playText("cancel"), role: .cancel) {}
+                    }
+            }
+        }.padding(20)
+            #if os(macOS)
+                .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
+            #endif
+            .task { report = DiagnosticReport(data: await diagnostics.snapshot()) }
+            .alert(playText("diagnostics.error"), isPresented: $failure) { Button(playText("close")) {} }
     }
 }
