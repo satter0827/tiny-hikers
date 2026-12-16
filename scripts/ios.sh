@@ -2,35 +2,13 @@
 set -eu
 
 action=$1
-set -- -project App/TinyHikers.xcodeproj -scheme TinyHikers -derivedDataPath build/ios
+set -- -project App/TinyHikers.xcodeproj -scheme TinyHikers
+if [ "$action" = simulator ]; then
+  exec ruby "$(dirname "$0")/simulator.rb" "$@"
+fi
+
+set -- "$@" -derivedDataPath build/ios
 case "$action" in
-  simulator)
-    device=$(xcrun simctl list devices available -j | ruby -rjson -e '
-      runtimes = JSON.parse(STDIN.read).fetch("devices").select { |key, _| key.include?(".iOS-") }
-      phones = runtimes.sort_by { |id, _| id.scan(/\d+/).map(&:to_i) }.reverse.flat_map(&:last)
-      id = ENV["SIMULATOR_ID"].to_s
-      phone = phones.find { |d| id.empty? ? d["name"].start_with?("iPhone") : d["udid"] == id }
-      abort "No matching iOS Simulator available" unless phone
-      puts [phone.fetch("udid"), phone.fetch("state")].join(" ")
-    ')
-    id=${device%% *}
-    # Keep the simulator accessible until the test history has been copied.
-    if test "${device#* }" = Shutdown && xcrun simctl boot "$id"; then
-      trap 'xcrun simctl shutdown "$id" >/dev/null 2>&1 || true' EXIT
-    fi
-    mkdir -p build
-    touch build/ui-start
-    status=0
-    xcodebuild "$@" -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO test || status=$?
-    # Only read the isolated test history. Preserve the original xcodebuild status on failure.
-    if root=$(xcrun simctl get_app_container "$id" com.satter0827.TinyHikers data); then
-      history="$root/Library/Application Support/com.satter0827.TinyHikers/UITestDiagnostics/events.jsonl"
-      if test "$history" -nt build/ui-start; then
-        install -m 600 "$history" build/ui-events.jsonl || echo "UI diagnostics unavailable" >&2
-      fi
-    fi
-    exit "$status"
-    ;;
   release)
     xcodebuild "$@" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
     app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app

@@ -1,0 +1,188 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "json"
+require "minitest/autorun"
+require "open3"
+require "timeout"
+require "tmpdir"
+
+class VerificationTest < Minitest::Test
+  SIMULATOR = File.expand_path("ios.sh", __dir__)
+  PREVIEW = File.expand_path("preview.rb", __dir__)
+  TARGET = "TinyHikersUITests/LaunchTests"
+
+  def setup
+    @root = Dir.mktmpdir
+    @env = { "HOME" => @root, "PATH" => "#{@root}:#{ENV['PATH']}", "CI" => nil, "GITHUB_ACTIONS" => nil,
+             "SIMULATOR_ID" => "one", "SIMULATOR_LOCK_TIMEOUT" => "0", "UI_TESTS" => nil }
+    executable("xcrun", <<~'SH')
+      case "$1 $2" in
+        'simctl list')
+          state=Shutdown
+          if test -f "$HOME/one"; then state=Booted; fi
+          echo '{"devices":{"test.iOS-18":[{"name":"iPhone","udid":"one","state":"'"$state"'"},{"name":"iPhone","udid":"two","state":"Booted"}]}}'
+          ;;
+        'simctl boot') touch "$HOME/$3";;
+        'simctl bootstatus') exit "${BOOT_STATUS:-0}";;
+        'simctl shutdown') echo "$3" >> "$HOME/stopped"; rm "$HOME/$3";;
+        'simctl get_app_container') echo "$HOME";;
+        'xcresulttool get') cat "$HOME/results";;
+        *) exit 3;;
+      esac
+    SH
+    executable("xcodebuild", <<~'SH')
+      echo "$*" > args
+      if test -n "${HOLD:-}"; then
+        echo $$ > ready
+        exec sleep 30
+      fi
+      if test -n "${HISTORY:-}"; then
+        echo '{}' > "$HISTORY"
+        # Place the new history beyond the current filesystem clock tick.
+        ruby -rfileutils -e 'FileUtils.touch(ARGV.fetch(0), mtime: Time.now + 1)' "$HISTORY"
+      fi
+      exit "${RESULT:-0}"
+    SH
+    results("testOne", "testTwo")
+  end
+
+  def teardown
+    FileUtils.remove_entry(@root)
+  end
+
+  def executable(path, code)
+    target = File.join(@root, path)
+    FileUtils.mkdir_p(File.dirname(target))
+    File.write(target, "#!/bin/sh\nset -eu\n" + code)
+    File.chmod(0o700, target)
+    target
+  end
+
+  def results(*names)
+    cases = names.map do |name|
+      %({"nodeType":"Test Case","result":"Passed","nodeIdentifierURL":"test://example/#{TARGET}/#{name}"})
+    end
+    File.write("#{@root}/results", %({"testNodes":[{"children":[#{cases.join(',')}]}]}))
+  end
+
+  def run_sim(env = {}, dir = @root)
+    output, status = Open3.capture2e(@env.merge(env), "sh", SIMULATOR, "simulator", chdir: dir)
+    @output = output
+    status.exitstatus
+  end
+
+  def test_selection_and_full_ci
+    selection = { "UI_TESTS" => "#{TARGET}/testOne #{TARGET}/testTwo" }
+    assert_equal 0, run_sim(selection), @output
+    assert_equal selection["UI_TESTS"].split, File.read("#{@root}/args").scan(/-only-testing:(\S+)/).flatten
+    assert_equal 0, run_sim(selection.merge("CI" => "true")), @output
+    refute_includes File.read("#{@root}/args"), "-only-testing"
+    assert_equal 0, run_sim(selection.merge("GITHUB_ACTIONS" => "true")), @output
+    refute_includes File.read("#{@root}/args"), "-only-testing"
+    assert_equal 0, run_sim, @output
+    refute_includes File.read("#{@root}/args"), "-only-testing"
+    results("testOne")
+    refute_equal 0, run_sim(selection)
+    assert_includes @output, "testTwo"
+    File.write("#{@root}/results", File.read("#{@root}/results").sub("Passed", "Skipped"))
+    refute_equal 0, run_sim("UI_TESTS" => "#{TARGET}/testOne")
+    assert_includes @output, "Skipped"
+    results
+    refute_equal 0, run_sim
+    refute_equal 0, run_sim("UI_TESTS" => "")
+    refute_equal 0, run_sim("SIMULATOR_LOCK_TIMEOUT" => "-1")
+  end
+
+  def test_failed_start_only_shuts_down_owned_device
+    assert_equal 42, run_sim("BOOT_STATUS" => "42")
+    assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+    refute File.exist?("#{@root}/args")
+    assert_equal 42, run_sim("SIMULATOR_ID" => "two", "BOOT_STATUS" => "42")
+    assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+  end
+
+  def test_diagnostics_match_the_result_even_when_the_shared_link_is_newer
+    base = "#{@root}/build/ios/Logs/Test/selected"
+    FileUtils.mkdir_p("#{base}.xcresult")
+    FileUtils.touch("#{base}.xcresult/Info.plist")
+    File.write("#{@root}/results", JSON.generate(result: "Passed", testFailures: []))
+    File.write("#{@root}/build/ui-events.jsonl", "unrelated\n")
+    diagnose = File.expand_path("diagnose.rb", __dir__)
+    report = lambda do
+      output, status = Open3.capture2e(@env, RbConfig.ruby, diagnose, "test", chdir: @root)
+      assert status.success?, output
+      JSON.parse(File.read("#{@root}/local/diagnostics/test.json"))
+    end
+    refute report.call.key?("events")
+    event = { time: 0, session: "selected", operation: "photo", event: "launch", details: {} }
+    File.write("#{base}.jsonl", JSON.generate(event) + "\npartial")
+    assert_equal ["selected"], report.call.fetch("events").map { |e| e.fetch("session") }
+  end
+
+  def test_history_and_failure
+    history = "#{@root}/Library/Application Support/com.satter0827.TinyHikers/UITestDiagnostics/events.jsonl"
+    FileUtils.mkdir_p(File.dirname(history))
+    assert_equal 65, run_sim("RESULT" => "65", "HISTORY" => history), @output
+    assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+    assert_equal "{}\n", File.read("#{@root}/build/ui-events.jsonl")
+    assert_equal 0o600, File.stat("#{@root}/build/ui-events.jsonl").mode & 0o777
+    FileUtils.touch(history, mtime: Time.at(0))
+    FileUtils.touch("#{@root}/one")
+    assert_equal 0, run_sim, @output
+    assert File.exist?("#{@root}/one")
+    assert_equal 1, Dir["#{@root}/build/ios/Logs/Test/*.jsonl"].length
+  end
+
+  def interrupt_after_start(command, env, signal)
+    pid = Process.spawn(@env.merge(env), *command, chdir: @root)
+    Timeout.timeout(10) { sleep 0.02 until File.size?("#{@root}/ready") }
+    yield if block_given?
+    Process.kill(signal, pid)
+    status = Timeout.timeout(10) { Process.wait2(pid).last }
+    pid = nil
+    assert_equal 128 + Signal.list.fetch(signal), status.exitstatus
+    File.read("#{@root}/ready").split.each do |id|
+      assert_raises(Errno::ESRCH) { Process.kill(0, Integer(id)) }
+    end
+  ensure
+    if pid
+      begin
+        Process.kill("TERM", pid)
+      rescue Errno::ESRCH
+        # The child has already exited.
+      end
+      Process.wait(pid)
+    end
+  end
+
+  def test_cross_checkout_lock_and_interruption
+    other = "#{@root}/other"
+    Dir.mkdir(other)
+    interrupt_after_start(["sh", SIMULATOR, "simulator"], { "HOLD" => "1" }, "TERM") do
+      refute_equal 0, run_sim({}, other)
+      assert_includes @output, "使用中"
+      refute File.exist?("#{other}/args")
+      assert_equal 0, run_sim({ "SIMULATOR_ID" => "two" }, other), @output
+    end
+    assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+    assert_equal 0, run_sim, @output
+  end
+
+  def test_preview_interrupt
+    executable("build/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
+    check = executable("check", 'echo "$PREVIEW_PID $$" > ready; exec sleep 30')
+    interrupt_after_start([RbConfig.ruby, PREVIEW], { "PREVIEW_CHECK" => check }, "INT")
+  end
+
+  def test_preview_lifetime
+    executable("build/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
+    check = executable("check", 'echo "$PREVIEW_PID" > child; kill -0 "$PREVIEW_PID"; exit "$RESULT"')
+    %w[0 7].each do |expected|
+      env = @env.merge("PREVIEW_CHECK" => check, "RESULT" => expected)
+      log, status = Open3.capture2e(env, RbConfig.ruby, PREVIEW, chdir: @root)
+      assert_equal expected.to_i, status.exitstatus, log
+      assert_raises(Errno::ESRCH) { Process.kill(0, Integer(File.read("#{@root}/child"))) }
+    end
+  end
+end

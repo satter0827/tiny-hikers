@@ -66,10 +66,9 @@ def test_summary
     raw = capture("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result)
     summary = JSON.parse(raw)
     report[:simulator] = { bundle: result, result: summary["result"], failures: summary["testFailures"] }
-    trace = "build/ui-events.jsonl"
-    if File.file?(trace) && File.mtime(trace) >= File.mtime(manifest) && (!File.file?("build/ui-start") || File.mtime(trace) >= File.mtime("build/ui-start"))
-      report[:events] = parse_lines(File.read(trace)).last(50)
-    end
+    # The common link can already refer to a concurrent test on another simulator.
+    trace = result.sub(/\.xcresult\z/, ".jsonl")
+    report[:events] = parse_lines(File.read(trace)).last(50) if File.file?(trace)
   end
   abort "先に make test または make simulator を実行してください。" if report.empty?
   report

@@ -4,7 +4,13 @@
 2. 変更前に `git status --short` で作業中の差分を確認する。対象外の変更は維持する。
 3. 仕様に影響する変更では、[要件定義](docs/specifications/requirements.md)のIDを起点に、設計、実装、検証、該当する手順を同じ変更で更新する。変更のない文書は触らない。
 4. [開発・運用設計](docs/specifications/lifecycle.md)で自動化の範囲と人が判断する事項を確認する。未実施の検証は未実施と記載する。
-5. [開発ガイド](docs/guides/development.md)に従い `ruby scripts/check_docs.rb`、`ruby scripts/test_check_docs.rb`、対象機能の検査を実行する。変更点、検証結果、未確認事項を報告する。
+5. `make docs` と[変更に応じた検査](docs/guides/development.md#検査を選ぶ)を実行し、変更点、検証結果、未確認事項を報告する。
+
+## 並行して検証する
+
+- シミュレータの操作には `make simulator` を使う。失敗した操作は修正後に `UI_TESTS` で先に検査し、共有処理を変えたときは関連する操作も検査する。
+- 別の作業と同じ端末を使う場合はロックの解放を待つ。利用中の端末を終了したり、直接起動してロックを迂回したりしない。
+- プレビューの自動検証には `make preview-check PREVIEW_CHECK=実行ファイル` を使う。`make run` は利用者が手動で操作するときに使う。
 
 ## 不具合調査
 

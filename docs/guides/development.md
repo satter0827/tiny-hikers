@@ -19,8 +19,7 @@ cd tiny-hikers
 
 ```sh
 git status --short
-ruby scripts/check_docs.rb
-ruby scripts/test_check_docs.rb
+make docs
 ```
 
 検査にはGitの管理対象と、無視されていない新規ファイルを含めます。
@@ -41,6 +40,52 @@ ruby scripts/test_check_docs.rb
 チームID、端末識別子、署名ファイルをコミットしないでください。CIは署名なしのビルドまで実行します。ストアへの配布や価格の設定は行いません。
 
 シミュレータでVisionが起動できない場合は、色の境界が明瞭な写真で自動登山を確認します。複数の被写体から足場を作る処理と自動成功率は、Visionが動くMacと実機で確認してください。
+
+### 検査を選ぶ
+
+修正中は対象を絞り、提出前に影響範囲の検査を行います。
+
+| 確認する内容 | コマンド |
+|---|---|
+| 文書・設定・要件の対応 | `make docs` |
+| Swiftの処理とカバレッジ | `make test` |
+| 特定の画面操作 | `make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testLivePlay"` |
+| すべての画面操作 | `make simulator` |
+| 実機向けの未署名ビルド | `make release` |
+| 文書、書式、型、単体テスト、検証手順、Mac版のReleaseビルド | `make check` |
+
+失敗した操作は修正後に同じ条件で確認します。再実行だけで成功した場合は原因未特定として記録します。
+ソース、設定、入力、実行環境が同じで結果を確認できる検査は再利用できます。CIでは常に全件を検査します。
+
+#### シミュレータで検証する
+
+`UI_TESTS` にはテストの識別子を空白で区切って指定します。
+
+```sh
+make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testOpeningAndSamples TinyHikersUITests/LaunchTests/testPhotoSurvivesSamplesAndReset"
+```
+
+指定したテストが実行されなかった場合は失敗します。省略すると全件を実行します。
+端末を指定しない場合は、利用可能な最新のiOSの先頭のiPhoneを使います。
+同じMacの同じ利用者が別のworktreeで同じ端末を指定した場合は、先に始めた検証が終わるまで待ちます。
+待機上限は `SIMULATOR_LOCK_TIMEOUT` で秒単位に指定します。既定は600秒、0なら使用中にすぐ終了します。
+異なる端末は並行して検証できます。初期設定済みの端末を優先し、終了時は今回起動した端末だけを停止します。
+
+操作後の待機が長い場合は、対象のテスト結果を `build/ios/Logs/Test` から選び、診断ログを取り出します。
+
+```sh
+xcrun xcresulttool export diagnostics --path "対象の.xcresult" --output-path "出力先の新しいディレクトリ"
+```
+
+`Session-*.log` で、アプリの応答を待つ時間と、タイムアウト後に診断情報を収集する時間（`getting spindump`）を分けて確認します。
+応答が届いた時刻（`Got event loop idle reply`）をアプリ側のログと照合します。
+
+#### Macで動作を確認する
+
+手動で試す場合は `make run` で起動します。
+自動検証では `make preview-check PREVIEW_CHECK=./検査用プログラム` を使います。
+実行ファイルは環境変数 `PREVIEW_PID` で検証用アプリのプロセスIDを受け取り、画面が使える状態になったことを確認してから操作します。
+検証用アプリは保存済みの遊び場を開きません。検査の成功、失敗、中断のいずれでも、このアプリだけを終了します。
 
 ### テストとカバレッジ
 
@@ -67,7 +112,7 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
 
 `make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
-`make diagnose-test` は最新のテスト結果と、取得できた場合はその検査の直近50件をまとめます。
+`make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` に保存された直近50件をまとめます。対応する履歴がなければ、検査結果だけを出力します。
 
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
