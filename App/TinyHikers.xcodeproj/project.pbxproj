@@ -70,6 +70,8 @@
     AB5000000000000000000020 = {
       isa = XCBuildConfiguration;
       buildSettings = {
+        ALWAYS_SEARCH_USER_PATHS = NO;
+        PRODUCT_NAME = "$(TARGET_NAME)";
         SDKROOT = iphoneos;
         IPHONEOS_DEPLOYMENT_TARGET = 18.0;
         TARGETED_DEVICE_FAMILY = 1;
@@ -85,6 +87,8 @@
     AB5000000000000000000021 = {
       isa = XCBuildConfiguration;
       buildSettings = {
+        ALWAYS_SEARCH_USER_PATHS = NO;
+        PRODUCT_NAME = "$(TARGET_NAME)";
         SDKROOT = iphoneos;
         IPHONEOS_DEPLOYMENT_TARGET = 18.0;
         TARGETED_DEVICE_FAMILY = 1;

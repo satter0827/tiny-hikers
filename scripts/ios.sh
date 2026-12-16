@@ -17,7 +17,7 @@ case "$action" in
   release)
     xcodebuild "$@" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
     app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app
-    xcrun lipo -verify_arch arm64 "$app/TinyHikers"
+    xcrun lipo "$app/TinyHikers" -verify_arch arm64
     plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
     ;;
   device)
