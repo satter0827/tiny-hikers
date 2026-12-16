@@ -81,7 +81,7 @@ public struct SceneRenderer: Sendable {
             pose = beat == 0 || beat == 2 ? 0 : 1
             if !quiet {
                 h -= abs(sin(stride * .pi * 2)) * 2.5
-                angle = (beat == 1 ? 0.07 : -0.03) * a.facing
+                angle += (beat == 1 ? 0.07 : -0.03) * a.facing
             }
         case .air, .dangling: pose = 2
         case .sleep, .snack: pose = 3; h *= 0.78

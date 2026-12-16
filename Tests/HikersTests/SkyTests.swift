@@ -22,13 +22,38 @@ private func date(_ year: Int, _ month: Int, _ day: Int, minutes: Int = 720) -> 
         (sapporo, 6, 21, 235, 1158), (naha, 6, 21, 337, 1165), (capital, 6, 20, 265, 1140),
     ] {
         func sun(_ minute: Int) -> Sun { Sun(at: date(2026, month, day, minutes: minute), place: place) }
-        #expect(sun(rise).rising && !sun(set).rising)
+        #expect(sun(rise).westward < 0.5 && sun(set).westward > 0.5)
         #expect(sun(rise - 5).altitude < Sun.horizon && sun(rise + 5).altitude > Sun.horizon)
         #expect(sun(set - 5).altitude > Sun.horizon && sun(set + 5).altitude < Sun.horizon)
     }
     let pole = SkyPlace(latitude: 90, longitude: 0)
     #expect(Sun(at: date(2026, 6, 21), place: pole).altitude > 20)
     #expect(Sun(at: date(2026, 12, 21), place: pole).altitude < -20)
+}
+
+@Test func regionalTimeZoneNamesKeepTheirLatitude() throws {
+    let winter = date(2026, 12, 21)
+    func place(_ name: String) throws -> SkyPlace {
+        let zone = try #require(TimeZone(identifier: name))
+        return .representative(zone, on: winter)
+    }
+    for (alias, city) in [
+        ("Asia/Calcutta", "Asia/Kolkata"), ("Europe/Kiev", "Europe/Kyiv"),
+        ("Asia/Katmandu", "Asia/Kathmandu"), ("Japan", "Asia/Tokyo"),
+        ("Iceland", "Atlantic/Reykjavik"), ("US/Pacific", "America/Los_Angeles"),
+    ] {
+        let old = try place(alias), current = try place(city)
+        #expect(old == current, "\(alias)")
+    }
+    // Locations that now share civil time can have very different daylight.
+    for (name, latitude) in [
+        ("America/Yellowknife", 62.45), ("America/Montreal", 45.5),
+        ("America/Coral_Harbour", 64.13), ("Atlantic/Jan_Mayen", 70.98),
+        ("Pacific/Yap", 9.52),
+    ] {
+        let city = try place(name)
+        #expect(abs(city.latitude - latitude) < 0.1, "\(name)")
+    }
 }
 
 @Test func localDateAndSolarTimeAreIndependent() {

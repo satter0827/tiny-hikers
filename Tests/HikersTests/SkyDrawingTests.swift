@@ -56,6 +56,59 @@ private func instant(_ iso: String) -> Date {
     #expect(SkyLayout(size: .zero, safe: .zero, photo: .zero, opening: true).ornament == nil)
 }
 
+@Test func skyLeavesTheWalkingEdgeFreeInCompactWindows() throws {
+    for size in [
+        CGSize(width: 400, height: 454), CGSize(width: 560, height: 614), CGSize(width: 540, height: 650),
+    ] {
+        let field = Field.opening(in: size, insets: .init())
+        let available = CGRect(x: 0, y: 54, width: size.width, height: size.height - 54)
+        let walkway = CGRect(
+            x: field.printRect.minX, y: field.printRect.minY - Kind.red.height * field.scale,
+            width: field.printRect.width, height: Kind.red.height * field.scale)
+        for grounded in [true, false] {
+            let layout = SkyLayout(
+                size: size, safe: available, photo: field.printRect, opening: true, grounded: grounded)
+            let mark = try #require(layout.ornament)
+            #expect(available.contains(mark))
+            #expect(!mark.intersects(walkway))
+            #expect(!mark.intersects(field.printRect))
+        }
+    }
+}
+
+private func pixels(_ value: Landscape) throws -> Data {
+    let size = value.layout.area.size
+    let c = try #require(
+        CGContext(
+            data: nil, width: Int(size.width), height: Int(size.height),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    value.draw(in: c)
+    return Data(bytes: try #require(c.data), count: c.bytesPerRow * c.height)
+}
+
+@Test func skyStaysContinuousAtLowNoonMidnightSunAndMoonrise() throws {
+    let area = CGRect(x: 0, y: 0, width: 200, height: 300)
+    let layout = SkyLayout(
+        size: area.size, safe: area, photo: CGRect(x: 20, y: 180, width: 160, height: 110),
+        opening: true)
+    // Hold the calendar day and animation still across solar noon, midnight and the harvest sunset.
+    for (iso, place) in [
+        ("2026-12-21T11:58:00Z", SkyPlace(latitude: 63, longitude: 0)),
+        ("2026-06-21T00:02:00Z", SkyPlace(latitude: 70, longitude: 0)),
+        ("2026-09-25T08:34:00Z", SkyPlace(latitude: 35.6544, longitude: 139.7447)),
+    ] {
+        func image(_ seconds: Double) throws -> Data {
+            let sky = Sky(at: instant(iso).addingTimeInterval(seconds), zone: zone, place: place)
+            return try pixels(Landscape(sky: sky, layout: layout, time: 0, touch: nil, quiet: true))
+        }
+        let before = try image(-60), after = try image(60)
+        // A pixel or two of movement at the rim is fine. A new disk or sky colour is not.
+        let changed = zip(before, after).count { abs(Int($0.0) - Int($0.1)) > 20 }
+        #expect(changed < before.count / 1000, "\(iso)")
+    }
+}
+
 @Test func skyDrawsAtEverySizeAndRespectsReducedMotion() throws {
     for item in Motif.allCases { #expect(item.sprite.width > 4 && item.sprite.height > 4) }
     for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)] {
@@ -71,13 +124,7 @@ private func instant(_ iso: String) -> Date {
             let value = Landscape(
                 sky: sky, layout: layout, time: time, touch: touch ? .init(point: point, age: 0.4) : nil,
                 quiet: quiet)
-            let c = try #require(
-                CGContext(
-                    data: nil, width: Int(size.width), height: Int(size.height),
-                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            value.draw(in: c)
-            return Data(bytes: try #require(c.data), count: c.bytesPerRow * c.height)
+            return try pixels(value)
         }
         let morning = "2026-04-29T00:00:00Z"
         let day = try draw(morning, 0)
@@ -134,6 +181,16 @@ private func instant(_ iso: String) -> Date {
     #expect(saved == original)
     let day = Almanac(at: start, zone: zone)
     #expect(SeasonalGesture(frame: frame, day: day, quiet: true) == nil)
+    for i in game.actors.indices { game.actors[i].action = .walk }
+    let walking = Frame(game)
+    let bow = try #require(SeasonalGesture(frame: walking, day: day, quiet: false))
+    let walkingPixels = try pixels(walking)
+    let bowPixels = try pixels(walking.showing(bow.actor))
+    #expect(walkingPixels != bowPixels)
+    let busy = try #require(game.actors.firstIndex { $0.id == bow.actor.id })
+    game.actors[busy].responding = true
+    let other = SeasonalGesture(frame: Frame(game), day: day, quiet: false)
+    #expect(other != nil && other?.actor.id != bow.actor.id)
     for i in game.actors.indices { game.actors[i].responding = true }
     #expect(SeasonalGesture(frame: Frame(game), day: day, quiet: false) == nil)
 }

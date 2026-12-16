@@ -39,7 +39,9 @@ struct SkyLayout: Equatable {
             x: max(available.minX, photo.maxX), y: available.minY,
             width: max(0, available.maxX - max(available.minX, photo.maxX)),
             height: available.height)
-        let gap = [below, above, left, right].max { min($0.width, $0.height) < min($1.width, $1.height) }!
+        // The space immediately above an empty print is the hikers' walking surface.
+        let gaps = opening ? [below, left, right] : [below, above, left, right]
+        let gap = gaps.max { min($0.width, $0.height) < min($1.width, $1.height) }!
         let short = min(size.width, size.height)
         let room = opening && below.height > short * 0.22 ? below : gap
         let headroom = above.height - photo.width * 0.30
@@ -89,15 +91,16 @@ private struct Palette {
         let season = month / 3 % 4
         let a = Self.seasons[season], b = Self.seasons[(season + 1) % 4]
         let f = month % 3 == 2 ? sky.almanac.transition : 0
-        night = max(0, min(1, (Sun.horizon - sun.altitude) / (Sun.horizon - Sun.twilight)))
+        let night = max(0, min(1, (Sun.horizon - sun.altitude) / (Sun.horizon - Sun.twilight)))
+        self.night = night
         let light = (sun.altitude - Sun.horizon) / 15
-        let dawn = sun.rising
-        top = Tint(dawn ? 0x786dac : 0x554d9c).blend(Tint(a.0).blend(Tint(b.0), f), light).blend(
-            Tint(0x08142f), night)
-        low = Tint(dawn ? 0xffad99 : 0xff8457).blend(Tint(a.1).blend(Tint(b.1), f), light).blend(
-            Tint(0x213d6a), night)
-        hill = Tint(dawn ? 0xbd7da0 : 0x8b506a).blend(Tint(a.2).blend(Tint(b.2), f), light).blend(
-            Tint(0x091a37), night)
+        func shade(dawn: Int, dusk: Int, day: Int, next: Int, dark: Int) -> Tint {
+            Tint(dawn).blend(Tint(dusk), sun.westward)
+                .blend(Tint(day).blend(Tint(next), f), light).blend(Tint(dark), night)
+        }
+        top = shade(dawn: 0x786dac, dusk: 0x554d9c, day: a.0, next: b.0, dark: 0x08142f)
+        low = shade(dawn: 0xffad99, dusk: 0xff8457, day: a.1, next: b.1, dark: 0x213d6a)
+        hill = shade(dawn: 0xbd7da0, dusk: 0x8b506a, day: a.2, next: b.2, dark: 0x091a37)
     }
 }
 
@@ -234,11 +237,9 @@ struct Landscape: Equatable {
             }
         }
         let room = layout.sunRoom
-        let moon = sky.almanac.motif == .dumplings && night > 0
-        let opacity = moon ? night : 1 - night
-        if opacity > 0 && min(room.height, room.width) > 54 {
-            let progress = min(1, max(0, (sun.hourAngle + 100) / 200))
-            let x = room.minX + room.width * (moon ? 0.73 : 0.18 + progress * 0.64)
+        func disk(moon: Bool, opacity: Double) {
+            guard opacity > 0, min(room.height, room.width) > 54 else { return }
+            let x = room.minX + room.width * (moon ? 0.73 : 0.18 + sun.westward * 0.64)
             let y = room.minY + room.height * (moon ? 0.34 : 0.54 - 0.29 * min(1, max(0, sun.altitude / 50)))
             let radius = min(10 * unit, room.height * 0.17, room.width * 0.15)
             for (size, alpha) in [(1.45, 0.13), (1.2, 0.21), (1.0, 0.96)] {
@@ -250,6 +251,8 @@ struct Landscape: Equatable {
                 }
             }
         }
+        disk(moon: false, opacity: 1 - night)
+        if sky.almanac.motif == .dumplings { disk(moon: true, opacity: night) }
         for i in 0..<4 {
             let speed = Double(2 + i)
             let at = (Double((seed + i * 83) % 251) / 251 * (w + 120) + t * speed).truncatingRemainder(
