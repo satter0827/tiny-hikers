@@ -16,8 +16,7 @@ final class Delivery: Identifiable, Sendable {
 
     init(_ kind: Output) throws {
         self.kind = kind
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Hike-" + id.uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try ExportFiles.current.createDirectory()
         url = folder.appendingPathComponent("ちいさな登山隊." + kind.suffix)
     }
 

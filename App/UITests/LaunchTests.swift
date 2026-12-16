@@ -25,12 +25,10 @@ final class LaunchTests: XCTestCase {
         app.buttons["commit"].tap()
         XCTAssertTrue(app.buttons["photo"].exists)
         XCTAssertTrue(app.buttons["photos"].exists)
+        verifyDrawRetryAndReplay(in: app)
     }
 
-    @MainActor func testDrawRetryAndReplay() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
+    @MainActor private func verifyDrawRetryAndReplay(in app: XCUIApplication) {
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15))
         app.buttons["edit"].tap()
         app.segmentedControls.buttons["道を描く"].tap()

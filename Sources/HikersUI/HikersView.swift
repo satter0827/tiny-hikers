@@ -27,7 +27,9 @@ public struct HikersView: View {
     private let forest = Color(red: 0.08, green: 0.29, blue: 0.23)
     private let paper = Color(red: 0.99, green: 0.975, blue: 0.93)
 
-    public init() {}
+    public init() {
+        _ = ExportFiles.current
+    }
 
     public var body: some View {
         GeometryReader { proxy in

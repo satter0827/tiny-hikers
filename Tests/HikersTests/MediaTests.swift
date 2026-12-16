@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Darwin
 import HikersCore
 @testable import HikersMedia
 import HikersRendering
@@ -164,6 +165,25 @@ func movieRoundTrip(sound: Bool) async throws {
     #expect(last.width == 318 && last.height == 502)
     let error = try difference(last, still)
     #expect(error < 8)
+}
+
+@Test func relaunchRemovesInterruptedExportsOnly() throws {
+    let root = try folder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manager = FileManager.default
+    let abandoned = root.appendingPathComponent(String(pid_t.max))
+    let active = root.appendingPathComponent(String(getppid()))
+    let unrelated = root.appendingPathComponent("other")
+    for entry in [abandoned, active, unrelated] {
+        try manager.createDirectory(at: entry, withIntermediateDirectories: false)
+        try Data([1]).write(to: entry.appendingPathComponent("file"))
+    }
+    let first = try ExportFiles(root: root).createDirectory()
+    #expect(!manager.fileExists(atPath: abandoned.path))
+    try Data([2]).write(to: first.appendingPathComponent("interrupted.mp4"))
+    let second = try ExportFiles(root: root).createDirectory()
+    #expect(!manager.fileExists(atPath: first.path))
+    for url in [second, active, unrelated] { #expect(manager.fileExists(atPath: url.path)) }
 }
 
 @Test func canceledVideoDoesNotLeaveOutput() async throws {
