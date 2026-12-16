@@ -2,6 +2,8 @@ import CoreGraphics
 import Foundation
 
 extension Simulation {
+    static let arrivalDistance = 5.0
+
     // Reserve a little space on either side of each person. Compress only when
     // the whole group cannot fit, and keep the boots on the original contour.
     mutating func spreadOut(on ground: [Ridge], maxShift: Double = .infinity) {
@@ -24,10 +26,12 @@ extension Simulation {
         }
     }
 
-    private mutating func choose(_ a: inout Actor, on path: Ridge) {
+    private mutating func choose(_ a: inout Actor, on floor: Int, _ ground: [Ridge]) {
+        let path = ground[floor]
         let dice = random()
         let available = actors.filter {
-            !$0.kind.person && $0.id != a.lastTarget && ($0.settled || $0.span != nil && $0.available)
+            guard $0.id != a.lastTarget, let site = $0.playSite(on: ground) else { return false }
+            return ground.canWalk(from: floor, to: site.index)
         }
         if a.kind == .yellow, dice < 0.55,
             let friend = actors.first(where: {
@@ -86,15 +90,21 @@ extension Simulation {
         a.target = nil
     }
 
+    private func greet(_ a: inout Actor) {
+        let following = actors.contains { $0.responding && $0.id != a.id }
+        a.responding = false; a.goal = nil; a.action = .wave
+        a.wait = following ? Signal.waitForFriends : Signal.greeting
+    }
+
     mutating func walk(_ a: inout Actor, on f: Int, _ ground: [Ridge]) {
         let path = ground[f]
         a.peeking = false
-        if a.target == nil && a.goal == nil { choose(&a, on: path) }
+        if a.target == nil && a.goal == nil { choose(&a, on: f, ground) }
         guard a.floor != nil, a.wait <= 0 else { return }
-        let item = actors.firstIndex {
-            $0.id == a.target && ($0.settled || $0.span != nil && $0.available)
-        }
-        guard let point = item.map({ actors[$0].position }) ?? a.goal, let destination = ground.nearest(point)
+        let item = actors.firstIndex { $0.id == a.target }
+        guard
+            let destination = item.flatMap({ actors[$0].playSite(on: ground) })
+                ?? a.goal.flatMap(ground.nearest)
         else {
             a.target = nil; a.wait = 0.25; return
         }
@@ -125,15 +135,9 @@ extension Simulation {
             }
         } else {
             next = destination.point
-            if abs(a.position.x - next.x) < 5 {
-                if let item, actors[item].action == .air {
-                    a.action = .idle
-                    return
-                }
+            if abs(a.position.x - next.x) < Self.arrivalDistance {
                 a.goal = nil; a.lastTarget = a.target; a.target = nil; a.wait = 0.32; a.action = .idle
-                if a.responding {
-                    a.responding = false; a.action = .wave; a.wait = 1.5
-                }
+                if a.responding { greet(&a) }
                 if let item, a.grace <= 0 { use(&a, item) }
                 return
             }
@@ -172,9 +176,11 @@ extension Simulation {
                 }
                 if other.responding && other.facing == a.facing { a.action = .idle; return }
                 if other.position.distance(to: next) < 38 {
-                    a.responding = false; a.goal = nil; a.action = .wave; a.wait = 1.2
+                    greet(&a)
                     return
                 }
+                // Wait for the next chance to hop past a slower walker.
+                if a.cooldown > 0 { a.action = .idle; return }
             }
             if a.cooldown > 0 || other.position.distance(to: next) < 35 {
                 makeWay(&a, on: path)
@@ -252,9 +258,22 @@ extension Simulation {
     }
 }
 
+extension Actor {
+    func playSite(on ground: [Ridge]) -> Ground? {
+        guard !kind.person, available else { return nil }
+        if span != nil { return ground.nearest(position) }
+        guard let floor, support == nil else { return nil }
+        return Ground(index: floor, point: position)
+    }
+}
+
 /// Search from the destination. Only adjacent edges within jumping distance and
 /// actual bridge anchors can transfer a walker to another ridge.
 extension Array where Element == Ridge {
+    func canWalk(from origin: Int, to destination: Int) -> Bool {
+        origin == destination || departure(from: origin, toward: destination) != nil
+    }
+
     func departure(from origin: Int, toward goal: Int) -> (start: CGPoint, end: CGPoint, index: Int)? {
         var queue = [goal], visited: Set<Int> = [goal], cursor = 0
         while cursor < queue.count {

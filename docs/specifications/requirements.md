@@ -20,10 +20,10 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人�
 | FR-001 | 写真を選ぶ前から遊べて、自分の写真に隊員を移せる | [実装済み](../engineering-log/2026-12-16-playable-frame.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
 | FR-002 | 被写体の輪郭や段差を足場にし、見つからないときはすぐ描き足せる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
 | FR-003 | 足場を描き足したり、1本ずつ消したりできる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
-| FR-004 | 同じ色の隊員を見分け、好みや触れ方で変わる行動を楽しめる | [実装済み](../engineering-log/2026-12-16-touch.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
+| FR-004 | 同じ色の隊員を見分け、好みや触れ方で変わる行動を楽しめる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
 | FR-005 | リプレイで直前の最大8秒を見返し、全体を動画、好きなコマを写真として保存・共有できる | [実装済み](../engineering-log/2026-12-16-touch.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
-| FR-006 | 隊員を呼び、つまんで揺らし、隊員や道具を出し入れできる | [実装済み](../engineering-log/2026-12-16-touch.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
-| FR-007 | 再起動後に前回の写真と配置から再開できる | [実装済み](../engineering-log/2026-12-16-touch.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
+| FR-006 | 隊員を呼び、つまんで揺らし、隊員や道具を出し入れできる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
+| FR-007 | 再起動後に前回の写真と配置から再開できる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
 | FR-008 | 投げたり足場を外したりして隊員を落とし、救助や帰還を楽しめる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
 | FR-009 | 道具を組み替えて、高低差を生かしたコースを作れる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
 | FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |

@@ -5,7 +5,7 @@ extension Simulation {
     public mutating func step() {
         tick += 1; impact = pendingImpact == true; pendingImpact = nil
         if let lost, tick - lost.tick > Play.deadline { self.lost = nil }
-        if signal != nil && ripple == nil { signal = nil }
+        advanceRipple(by: Self.dt)
         handleTouch()
         prepareGroup()
         swayBridges()
@@ -126,7 +126,7 @@ extension Simulation {
             if !a.kind.person && !a.kind.loose {
                 if a.kind == .rope { a.length = ropeLength(at: foot.point) }
                 a.effect = Play.landingDuration
-                attract(id: a.id); impact = true
+                attract(to: a); impact = true
                 return
             }
             if a.cooldown <= 0 && a.grace <= 0,
@@ -141,7 +141,7 @@ extension Simulation {
                 if speed.y > 110 {
                     a.launch(CGPoint(x: a.velocity.x, y: -speed.y * (a.kind == .ball ? 0.73 : 0.34)))
                 } else {
-                    attract(id: a.id)
+                    attract(to: a)
                 }
             } else {
                 a.landingImpact = speed.y
@@ -220,6 +220,6 @@ extension Simulation {
         a.cooldown = 0.33
         actors[i].effect = 0.3
         impact = true
-        attract(id: actors[i].id, excluding: a.id)
+        attract(to: actors[i], excluding: a.id)
     }
 }

@@ -166,6 +166,21 @@ import Testing
     #expect(text.addLabel(.rice) == "おにぎりを置く")
 }
 
+@MainActor @Test func pausedSceneLetsTheRippleFadeWithoutMovingTheWalkers() {
+    let studio = Studio()
+    studio.choose(.cat)
+    studio.paused = true
+    let point = studio.game.paths[1].at(175)
+    studio.game.call(to: point)
+    let walkers = studio.game.actors
+    studio.advance(now: 0)
+    studio.advance(now: 0.35)
+    #expect(studio.game.continuingCall(near: point))
+    studio.advance(now: 0.8)
+    #expect(!studio.game.continuingCall(near: point))
+    #expect(studio.game.actors == walkers)
+}
+
 @MainActor @Test func buildingAndUndo() {
     let studio = Studio()
     studio.choose(.dogs)

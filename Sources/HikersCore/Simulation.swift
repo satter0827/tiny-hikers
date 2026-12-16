@@ -73,6 +73,12 @@ public struct Actor: Identifiable, Codable, Equatable, Sendable {
 }
 
 public struct Simulation: Codable, Sendable {
+    // Save the walk in progress, but never resume the tap sequence that started it.
+    private enum CodingKeys: String, CodingKey {
+        case size, paths, actors, tick, impact, pendingImpact, lost, groupReturn
+        case serial, seed, held, pickup, hand, obstacle
+    }
+
     public static let peopleLimit = 12, itemLimit = 24
     public static let frequency = 60
     static let dt = 1.0 / Double(frequency), gravity = 920.0
@@ -115,12 +121,6 @@ public struct Simulation: Codable, Sendable {
                     }
             })
         else { return false }
-        if let signal,
-            !(0...tick).contains(signal.tick) || !(1...3).contains(signal.count)
-                || signal.invited.count > Self.peopleLimit
-        {
-            return false
-        }
         if let lost, !(0...tick).contains(lost.tick) || lost.kind.person || lost.kind == .bridge {
             return false
         }
@@ -223,7 +223,7 @@ public struct Simulation: Codable, Sendable {
         guard let foot = floors.nearest(p), let id = spawn(kind, at: foot.point) else { return nil }
         actors[actors.count - 1].land(foot)
         if kind == .rope { actors[actors.count - 1].length = ropeLength(at: foot.point) }
-        if !kind.person { attract(id: id) }
+        if !kind.person { attract(to: actors[actors.count - 1]) }
         return id
     }
 
@@ -327,7 +327,7 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func edit(_ lines: [Ridge]) {
         guard !lines.isEmpty else { return }
-        cancelTouch(); signal = nil
+        cancelTouch()
         let retained = paths.map { lines.firstIndex(of: $0) }
         for id in actors.filter({ $0.span != nil }).map(\.id) { remove(id) }
         paths = lines
@@ -454,7 +454,7 @@ public struct Simulation: Codable, Sendable {
             }
         } else {
             if actors[i].kind.loose { actors[i].launch(CGPoint(x: dice * 380 - 190, y: -340)) }
-            attract(id: id)
+            attract(to: actors[i])
         }
         actors[i].effect = 0.42
     }
@@ -462,6 +462,7 @@ public struct Simulation: Codable, Sendable {
     public mutating func grab(_ id: Int) {
         guard let a = actors.first(where: { $0.id == id }) else { return }
         guard a.visible, held.isEmpty else { return }
+        signal = nil
         held = [id]; pickup = a
         disconnect(id, keepingSnack: a.kind == .green)
     }
@@ -482,6 +483,7 @@ public struct Simulation: Codable, Sendable {
     }
 
     public mutating func cancelTouch() {
+        signal = nil
         if let pickup, let i = actors.firstIndex(where: { $0.id == grabbed }) {
             actors[i].personality = pickup.personality
         }

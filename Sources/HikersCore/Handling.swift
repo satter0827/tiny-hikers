@@ -48,6 +48,7 @@ extension Simulation {
     mutating func handleTouch() {
         if let p = hand.contact {
             guard hand.active || tick - hand.began >= Hand.holdTicks else { return }
+            signal = nil
             hand.active = true
             let nearGround = (floors.nearest(p)?.point.distance(to: p) ?? .infinity) < 30
             obstacle = nearGround ? p : nil
@@ -70,6 +71,9 @@ extension Simulation {
         for (depth, id) in held.enumerated() {
             guard let i = actors.firstIndex(where: { $0.id == id }) else { continue }
             var a = actors[i]
+            // Keep the spring target reachable even with friends hanging below it.
+            let clearance = Double(held.count - depth - 1) * Hand.link
+            anchor = Terrain.confined(anchor, in: size, clearanceBelow: clearance)
             let old = a.velocity
             let stiffness = depth == 0 ? 850.0 : 360.0
             let damping = depth == 0 ? 41.0 : 19.0
@@ -83,7 +87,7 @@ extension Simulation {
             let rise = depth == 0 ? 0 : lag * lag / (2 * Hand.link)
             a.position = Terrain.confined(
                 anchor.offset(lag, (a.velocity.y * Self.dt - dy).bounded(-drift, drift) - rise * 0.3),
-                in: size)
+                in: size, clearanceBelow: clearance)
             let twist = (old.x * a.velocity.y - old.y * a.velocity.x) / 24000
             let tilt = -lag / 48
             a.turn = (a.turn + ((tilt - a.angle) * 200 - a.turn * 19) * Self.dt + twist).bounded(-16, 16)
