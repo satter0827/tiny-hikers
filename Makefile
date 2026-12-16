@@ -24,9 +24,14 @@ test:
 	sh scripts/test-mac.sh
 
 check: docs lint test mac
+	ruby scripts/test_verification.rb
 
 mac:
 	sh scripts/build-mac.sh
+
+.PHONY: preview-check
+preview-check: mac
+	ruby scripts/preview.rb
 
 run: mac
 	open 'build/フォトコトコ.app'
