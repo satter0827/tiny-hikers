@@ -29,14 +29,15 @@ extension Simulation {
         let available = actors.filter {
             !$0.kind.person && $0.id != a.lastTarget && ($0.settled || $0.span != nil && $0.available)
         }
-        if dice < 0.54, !available.isEmpty {
-            let preferred: Kind = a.kind == .green ? .rice : a.kind == .red ? .spring : .ball
-            a.target =
-                available.first(where: { $0.kind == preferred })?.id
-                ?? available[Int(random() * Double(available.count))].id
+        if dice < 0.54 + a.enthusiasm * 0.12, !available.isEmpty {
+            let index = pick(Array(available.indices)) {
+                let item = available[$0]
+                return a.preference(for: item.kind) * a.interest(at: item.position)
+            }!
+            a.target = available[index].id
         } else if dice < (available.isEmpty ? 0.28 : 0.70) {
             a.lastTarget = nil
-            a.action = a.kind == .green || random() < 0.35 ? .sleep : .wave
+            a.action = a.kind == .green || random() < 0.35 - a.enthusiasm * 0.2 ? .sleep : .wave
             a.wait = 0.7 + random() * 1.9
         } else if dice < (available.isEmpty ? 0.40 : 0.76) && a.cooldown == 0 {
             hop(&a, along: path, speed: 95, lift: 225)
@@ -79,6 +80,7 @@ extension Simulation {
 
     mutating func walk(_ a: inout Actor, on f: Int, _ ground: [Ridge]) {
         let path = ground[f]
+        a.peeking = false
         if a.target == nil && a.goal == nil { choose(&a, on: path) }
         guard a.floor != nil, a.wait <= 0 else { return }
         let item = actors.firstIndex {
@@ -90,28 +92,27 @@ extension Simulation {
         }
         let next: CGPoint
         if f != destination.index {
-            guard let leg = ground.departure(from: f, toward: destination.index) else {
-                a.lastTarget = a.target; a.target = nil; a.goal = path.at(path.left + random() * path.width)
-                return
-            }
-            next = leg.start
-            if a.position.distance(to: next) < 3 {
-                if leg.start.distance(to: leg.end) < 4 {
-                    a.floor = leg.index; a.position = leg.end
-                } else {
-                    // Land just past the lip. Gravity is applied before each position update.
-                    let landing = ground[leg.index].at(
-                        leg.end.x + (leg.end.x > leg.start.x ? 3 : -3))
-                    func timeFromCeiling(_ y: Double) -> Double {
-                        sqrt(2 * max(0, y - a.kind.height) / Self.gravity)
-                    }
-                    let clearance = timeFromCeiling(a.position.y) + timeFromCeiling(landing.y)
-                    let duration = (clearance / Self.dt).rounded(.down).bounded(1, 32) * Self.dt
-                    let speed = CGPoint(
-                        x: (landing.x - a.position.x) / duration,
-                        y: (landing.y - a.position.y) / duration - Self.gravity * (duration + Self.dt) / 2)
-                    a.launch(speed, continuing: true)
+            if a.responding, let lip = ground.descent(from: f, to: destination) {
+                next = lip
+                if abs(a.position.x - lip.x) <= 2 {
+                    a.position = lip.offset(0, 1)
+                    a.launch(.zero, continuing: true)
+                    return
                 }
+            } else if let leg = ground.departure(from: f, toward: destination.index) {
+                next = leg.start
+                if a.position.distance(to: next) < 3 {
+                    cross(&a, leg, ground)
+                    return
+                }
+            } else if a.responding {
+                next = path.at(destination.point.x < (path.left + path.right) / 2 ? path.left : path.right)
+                if abs(a.position.x - next.x) < 4 {
+                    a.peeking = true; a.responding = false; a.action = .idle; a.wait = 1.3; a.goal = nil
+                    return
+                }
+            } else {
+                a.lastTarget = a.target; a.target = nil; a.goal = path.at(path.left + random() * path.width)
                 return
             }
         } else {
@@ -122,13 +123,16 @@ extension Simulation {
                     return
                 }
                 a.goal = nil; a.lastTarget = a.target; a.target = nil; a.wait = 0.32; a.action = .idle
+                if a.responding {
+                    a.responding = false; a.action = .wave; a.wait = 1.5
+                }
                 if let item, a.grace <= 0 { use(&a, item) }
                 return
             }
         }
         a.facing = next.x > a.position.x ? 1 : -1
         let slope = path.slope(a.position.x)
-        let speed = a.pace * (a.target == nil ? 1 : 1.45)
+        let speed = a.pace * (1 + a.enthusiasm * 0.16) * (a.target == nil ? 1 : 1.45)
         let dx = min(abs(next.x - a.position.x), speed * Self.dt / hypot(1, slope))
         let candidate = path.at(a.position.x + a.facing * dx)
         if let obstacle,
@@ -136,7 +140,7 @@ extension Simulation {
                 && candidate.distance(to: obstacle) < a.position.distance(to: obstacle)
         {
             a.action = .wave; a.wait = 0.5; a.effect = 0.35
-            a.target = nil; a.goal = path.at(a.position.x - a.facing * 70)
+            a.responding = false; a.target = nil; a.goal = path.at(a.position.x - a.facing * 70)
             return
         }
         if a.cooldown == 0,
@@ -150,6 +154,13 @@ extension Simulation {
             $0.kind.person && $0.floor == f && $0.id != a.id
                 && ($0.position.x - a.position.x) * a.facing > 0 && abs($0.position.x - candidate.x) < 41
         }) {
+            if a.responding {
+                if other.responding { a.action = .idle; return }
+                if other.position.distance(to: next) < 38 {
+                    a.responding = false; a.goal = nil; a.action = .wave; a.wait = 1.2
+                    return
+                }
+            }
             if a.cooldown > 0 || other.position.distance(to: next) < 35 {
                 makeWay(&a, on: path)
                 return
@@ -161,6 +172,26 @@ extension Simulation {
         }
         a.position = candidate; a.action = .walk
         if (tick + a.id * 4) % 22 == 0 { impact = true }
+    }
+
+    private func cross(_ a: inout Actor, _ leg: (start: CGPoint, end: CGPoint, index: Int), _ ground: [Ridge])
+    {
+        if leg.start.distance(to: leg.end) < 4 {
+            a.floor = leg.index; a.position = leg.end
+        } else {
+            // Land just past the lip. Gravity is applied before each position update.
+            let landing = ground[leg.index].at(
+                leg.end.x + (leg.end.x > leg.start.x ? 3 : -3))
+            func timeFromCeiling(_ y: Double) -> Double {
+                sqrt(2 * max(0, y - a.kind.height) / Self.gravity)
+            }
+            let clearance = timeFromCeiling(a.position.y) + timeFromCeiling(landing.y)
+            let duration = (clearance / Self.dt).rounded(.down).bounded(1, 32) * Self.dt
+            let speed = CGPoint(
+                x: (landing.x - a.position.x) / duration,
+                y: (landing.y - a.position.y) / duration - Self.gravity * (duration + Self.dt) / 2)
+            a.launch(speed, continuing: true)
+        }
     }
 
     private mutating func use(_ a: inout Actor, _ i: Int) {
@@ -183,6 +214,12 @@ extension Simulation {
             actors[i].floor = nil
             actors[i].angle = 0
             actors[i].carriedBy = a.id
+            if let friend = actors.first(where: {
+                $0.kind.person && $0.id != a.id && $0.floor == a.floor
+                    && $0.position.distance(to: a.position) < 95
+            }) {
+                a.facing = friend.position.x < a.position.x ? -1 : 1
+            }
             a.action = .snack; a.wait = 1.5
         case .tent:
             if actors.contains(where: { $0.action == .sleep && $0.position.distance(to: a.position) < 25 }) {

@@ -46,7 +46,6 @@ public enum Artwork {
         case .ball: icons[6]
         case .spring: icons[7]
         case .bridge: icons[8]
-        case .flag: icons[9]
         case .seesaw: Fixtures.board
         case .rope: Fixtures.coil
         case .balloon: Fixtures.balloon

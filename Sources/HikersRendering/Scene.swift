@@ -103,6 +103,32 @@ public struct SceneRenderer: Sendable {
             }
         }
         var hatLift = 0.0
+        var drift = 0.0
+        if a.kind.person {
+            if a.onFinger { pose = 3; h *= 0.78 }
+            if a.reaching { pose = 2 }
+            if !quiet {
+                if a.action == .dangling && !a.onFinger {
+                    drift = (-a.turn * 0.23 * a.facing).bounded(-3, 3)
+                    h += (a.velocity.y / 170).bounded(-3, 3)
+                } else if a.peeking {
+                    angle += 0.3 * a.facing
+                } else if a.action == .idle && a.peril == nil && !a.reaching {
+                    let beat = phase.truncatingRemainder(dividingBy: 3.2)
+                    if beat < 0.62 {
+                        let amount = sin(beat * .pi / 0.62)
+                        switch a.personality.ornament {
+                        case .pom: hatLift = 3 * amount
+                        case .sprout: angle += amount * 0.2 * a.facing
+                        case .feather: h += 5 * amount
+                        case .leaves: pose = 1
+                        case .ribbon: pose = 2
+                        case .goggles: angle -= amount * 0.18 * a.facing
+                        }
+                    }
+                }
+            }
+        }
         if a.landingImpact > 0 && !quiet {
             let amount = min(1, a.landingImpact / 640)
             let t = max(0, 1 - a.effect / Play.landingDuration)
@@ -148,19 +174,22 @@ public struct SceneRenderer: Sendable {
         c.rotate(by: angle)
         c.scaleBy(x: a.kind.person ? a.facing : 1, y: -1)
         let bounds = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-        if hatLift > 0 {
+        if hatLift > 0 || drift != 0 {
             let (hat, body) = bounds.divided(atDistance: h * 0.30, from: .maxYEdge)
             c.saveGState()
             c.clip(to: body)
             c.draw(image, in: bounds)
             c.restoreGState()
             c.saveGState()
-            c.translateBy(x: 0, y: hatLift)
+            c.translateBy(x: drift, y: hatLift)
             c.clip(to: hat)
             c.draw(image, in: bounds)
             c.restoreGState()
         } else {
             c.draw(image, in: bounds)
+        }
+        if a.kind.person {
+            Costume.dress(a, pose: pose, bounds: bounds, image: image, lift: hatLift, drift: drift, in: c)
         }
         if !quiet && a.kind.person {
             if a.action == .sleep {

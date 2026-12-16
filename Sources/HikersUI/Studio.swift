@@ -100,7 +100,7 @@ struct Draft {
 
     func interrupt() {
         time = nil; remainder = 0
-        game.release()
+        game.cancelTouch()
         draft?.stroke = []
     }
 
@@ -170,7 +170,10 @@ struct Draft {
         }
     }
 
-    func place(_ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero) {
+    func place(
+        _ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero,
+        feeling: Double = 0
+    ) {
         anchor = nil
         guard game.canAdd(kind) else {
             feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
@@ -193,7 +196,9 @@ struct Draft {
         let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
         let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
         let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
-        if game.drop(kind, at: entry, velocity: velocity, handOff: point != nil) == nil && kind == .rope {
+        if game.drop(kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling) == nil
+            && kind == .rope
+        {
             ropeHint = UUID()
         }
     }

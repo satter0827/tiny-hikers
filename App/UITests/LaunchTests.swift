@@ -97,7 +97,7 @@ import XCTest
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         capture("landscape-overview")
         tap("tools", in: app)
-        for n in ["rice", "tent", "ball", "spring", "bridge", "flag", "seesaw", "rope", "balloon"] {
+        for n in ["rice", "tent", "ball", "spring", "bridge", "seesaw", "rope", "balloon"] {
             let button = app.buttons["add-\(n)"]
             XCTAssertTrue(button.isHittable)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)

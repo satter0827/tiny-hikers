@@ -5,6 +5,8 @@ extension Simulation {
     public mutating func step() {
         tick += 1; impact = pendingImpact == true; pendingImpact = nil
         if let lost, tick - lost.tick > Play.deadline { self.lost = nil }
+        if signal != nil && ripple == nil { signal = nil }
+        handleTouch()
         prepareGroup()
         swayBridges()
         mechanisms()
@@ -18,6 +20,9 @@ extension Simulation {
             actors[i].cooldown = max(0, actors[i].cooldown - Self.dt)
             actors[i].grace = max(0, actors[i].grace - Self.dt)
             actors[i].contactDelay = max(0, actors[i].contactDelay - Self.dt)
+            if actors[i].kind.person && actors[i].action != .dangling {
+                actors[i].personality.mood *= 0.995
+            }
             if actors[i].effect == 0 { actors[i].landingImpact = 0 }
             if actors[i].kind == .bridge || actors[i].action == .dangling { continue }
             if actors[i].support != nil { ride(i); continue }
@@ -97,10 +102,19 @@ extension Simulation {
             a.position.y = old.y
             a.velocity.y = 0
         }
-        if a.kind.person || a.kind.loose { a.angle += a.velocity.x * Self.dt / (a.kind.person ? 38 : 15) }
+        if a.kind.person {
+            a.angle += (a.velocity.x / 38 + a.turn) * Self.dt
+            a.turn *= 0.98
+        } else if a.kind.loose {
+            a.angle += a.velocity.x * Self.dt / 15
+        }
         if n >= 2 { return }
         let foot = ground.landing(from: old, to: a.position)
-        if let (k, point) = boardHit(a, from: old), point.y <= (foot?.point.y ?? .infinity) {
+        let board = boardHit(a, from: old)
+        if catchOnFinger(&a, from: old, before: min(foot?.point.y ?? .infinity, board?.1.y ?? .infinity)) {
+            return
+        }
+        if let (k, point) = board, point.y <= (foot?.point.y ?? .infinity) {
             onBoard(&a, k, hitX: point.x, impact: a.velocity.y)
             return
         }
@@ -134,6 +148,15 @@ extension Simulation {
                     impact = true
                     a.action = a.kind == .red ? .wave : .idle
                     a.wait = 0.32
+                }
+                if a.afterPlay {
+                    a.afterPlay = false
+                    if a.enthusiasm > 0.25 {
+                        a.action = .wave; a.wait = 0.85
+                    } else if a.enthusiasm < -0.15 {
+                        a.goal = ground[foot.index].at(a.position.x - a.facing * 45)
+                        a.wait = 0.36; a.peeking = true
+                    }
                 }
             }
         } else {
@@ -189,9 +212,6 @@ extension Simulation {
         a.cooldown = 0.33
         actors[i].effect = 0.3
         impact = true
-        for j in actors.indices
-        where actors[j].kind.person && actors[j].settled && actors[j].cooldown == 0 && actors[j].id != a.id {
-            actors[j].target = actors[i].id; actors[j].wait = 0
-        }
+        attract(id: actors[i].id, excluding: a.id)
     }
 }

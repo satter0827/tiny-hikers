@@ -23,6 +23,7 @@ public struct HikersView: View {
         Self.temporary ? World(sample: .cat) : ((try? WorldStore.local.read()) ?? World(sample: .cat)))
     @ViewState private var sound = Sound()
     @ViewState private var tray: Int?
+    @ViewState private var motion = TouchTrace()
     @ViewState private var floating: Kind?
     @ViewState private var location = CGPoint.zero
     @ViewState private var building = false
@@ -143,8 +144,8 @@ public struct HikersView: View {
         let side = inset ? max(insets.leading, insets.trailing) : 0
         let topEdge = inspect ? insets.top : inset ? max(10, insets.top) + 48 : 0
         let trayWidth = min(540, area.width - 2 * max(6, side))
-        let columns = tray == 1 ? 3 : trayWidth >= 9 * 44 ? 9 : 5
-        let rows = columns == 5 ? 2.0 : 1.0
+        let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
+        let rows = columns == 4 ? 2.0 : 1.0
         let trayHeight: Double = tray == nil ? 0 : rows * (short ? 46 : 54) + 1
         let bottomEdge = inspect ? area.height - safe - 124 : inset ? bottom - 26 - trayHeight : area.height
         let viewport = CGSize(width: max(1, area.width - side * 2), height: max(1, bottomEdge - topEdge))
@@ -218,8 +219,15 @@ public struct HikersView: View {
                         )
                         .allowsHitTesting(false)
                 }
-                sprite(Artwork.image(floating), side: 54).position(x: location.x, y: location.y - 48)
-                    .allowsHitTesting(false)
+                sprite(
+                    Artwork.image(
+                        floating,
+                        pose: floating.person ? (motion.feeling > 0.2 ? 2 : motion.feeling < -0.2 ? 3 : 0) : 0
+                    ), side: 54
+                )
+                .shadow(color: .white.opacity(floating.person ? abs(motion.feeling) * 0.7 : 0), radius: 5)
+                .position(x: location.x, y: location.y - 48)
+                .allowsHitTesting(false)
             }
         }.frame(width: area.width, height: area.height)
             .coordinateSpace(name: "field")
@@ -359,7 +367,7 @@ public struct HikersView: View {
     }
 
     private func dismissTools() {
-        building = false; studio.anchor = nil; tray = nil; floating = nil
+        building = false; studio.anchor = nil; tray = nil; floating = nil; motion = TouchTrace()
     }
 
     private func dock(_ field: Field, bar: Double, side: Double, columns: Int) -> some View {
@@ -380,22 +388,24 @@ public struct HikersView: View {
                                 .gesture(
                                     DragGesture(minimumDistance: 0, coordinateSpace: .named("field"))
                                         .onChanged { v in
+                                            motion.sample(
+                                                v.location, at: v.time.timeIntervalSinceReferenceDate)
                                             if v.startLocation.distance(to: v.location) > 6 {
                                                 floating = kind; location = v.location
                                             }
                                         }.onEnded { v in
-                                            defer { floating = nil }
+                                            defer { floating = nil; motion = TouchTrace() }
                                             if floating == nil {
                                                 add(kind, at: nil, field: field)
                                             } else if field.visible.contains(v.location)
                                                 && field.rect.contains(v.location)
                                             {
-                                                let speed = CGPoint(
-                                                    x: v.velocity.width / field.scale,
-                                                    y: v.velocity.height / field.scale)
+                                                motion.sample(
+                                                    v.location, at: v.time.timeIntervalSinceReferenceDate)
+                                                let speed = motion.velocity(scale: field.scale)
                                                 add(
                                                     kind, at: field.point(v.location), field: field,
-                                                    velocity: speed)
+                                                    velocity: speed, feeling: motion.feeling)
                                             }
                                         }
                                 )
@@ -482,13 +492,15 @@ public struct HikersView: View {
         }.allowsHitTesting(false)
     }
 
-    private func add(_ kind: Kind, at p: CGPoint?, field: Field, velocity: CGPoint = .zero) {
+    private func add(
+        _ kind: Kind, at p: CGPoint?, field: Field, velocity: CGPoint = .zero, feeling: Double = 0
+    ) {
         guard studio.game.canAdd(kind) else { studio.place(kind); return }
         if kind == .bridge {
             tray = nil; building = true; studio.anchor = nil
             if let p { studio.bridgePoint(p) }
         } else {
-            studio.place(kind, at: p, viewport: field.viewport, velocity: velocity)
+            studio.place(kind, at: p, viewport: field.viewport, velocity: velocity, feeling: feeling)
         }
         pulse += 1
     }

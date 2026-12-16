@@ -204,7 +204,7 @@ func movieRoundTrip(sound: Bool) async throws {
     let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     world.state.game.step()
     world.state.game.grab(world.state.game.actors.last!.id)
-    world.state.game.drag(to: CGPoint(x: 180, y: 185), velocity: .zero)
+    world.state.game.drag(to: CGPoint(x: 180, y: 185))
     try store.write(world)
     let loaded = try store.read()
     #expect(loaded.state.sound)
@@ -258,7 +258,7 @@ func movieRoundTrip(sound: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: dir) }
     var world = Simulation(sample: .dogs, seed: 17)
     world.grab(world.actors.last!.id)
-    world.drag(to: CGPoint(x: 180, y: 200), velocity: CGPoint(x: 420, y: 0))
+    world.drag(to: CGPoint(x: 180, y: 200))
     let selected = Frame(world)
     for actor in world.actors { world.remove(actor.id) }
     let last = Frame(world)

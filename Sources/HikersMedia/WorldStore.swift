@@ -83,7 +83,7 @@ public struct WorldStore: Sendable {
             try (data as Data).write(to: url, options: .atomic)
         }
         var state = world.state
-        state.game.release()
+        state.game.cancelTouch()
         try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
         for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         where entry.pathExtension == "png"

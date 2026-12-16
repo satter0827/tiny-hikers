@@ -28,6 +28,7 @@ struct Stage: View {
     @ViewState private var selected: Int?
     @ViewState private var start: CGPoint?
     @ViewState private var cameraStart: Camera?
+    @ViewState private var motion = TouchTrace()
     @ViewState private var dragStarted = false
 
     var body: some View {
@@ -58,6 +59,7 @@ struct Stage: View {
                                 ), with: .color(.yellow))
                         }
                     }
+                    if !studio.reviewing { drawContact(&context) }
                     if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
                         if a.kind != .bridge && a.kind != .balloon,
                             let foot = studio.game.shadow(below: a.position, for: a.kind)
@@ -67,12 +69,14 @@ struct Stage: View {
                             context.fill(path, with: .color(.black.opacity(0.45)))
                             context.stroke(path, with: .color(.yellow), lineWidth: 2 / field.scale)
                         }
-                        let p = a.center
-                        context.stroke(
-                            Path(
-                                roundedRect: CGRect(x: p.x - 32, y: p.y - 39, width: 64, height: 78),
-                                cornerRadius: 10), with: .color(.yellow),
-                            style: StrokeStyle(lineWidth: 3, dash: [12, 7]))
+                        if !a.kind.person {
+                            let p = a.center
+                            context.stroke(
+                                Path(
+                                    roundedRect: CGRect(x: p.x - 32, y: p.y - 39, width: 64, height: 78),
+                                    cornerRadius: 10), with: .color(.yellow),
+                                style: StrokeStyle(lineWidth: 3, dash: [12, 7]))
+                        }
                     }
                 }
             }
@@ -119,7 +123,11 @@ struct Stage: View {
                 .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
                 .accessibilityActions {
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
-                        let name = "\(actor.kind.name)\(actor.id)"
+                        let trim = actor.personality.stitched ? "刺しゅうと" : ""
+                        let name =
+                            actor.kind.person
+                            ? "\(trim)\(actor.personality.ornament.name)の\(actor.kind.name)"
+                            : "\(actor.kind.name)\(actor.id)"
                         let riding =
                             actor.support != nil
                             || studio.game.actors.contains(where: { $0.tether == actor.id })
@@ -131,6 +139,29 @@ struct Stage: View {
                         Button("\(name)をしまう") { studio.putAway(actor.id) }
                     }
                 }
+        }
+    }
+
+    private func drawContact(_ context: inout GraphicsContext) {
+        if let wave = studio.game.ripple {
+            for ring in 0..<wave.strength {
+                let progress = wave.age - 0.14 * Double(ring)
+                if progress < 0 { continue }
+                let radius = quiet ? 16 : 8 + 36 * progress
+                var pixels = Path()
+                for n in 0..<20 {
+                    let angle = Double(n) * .pi / 10
+                    let x = wave.point.x + cos(angle) * radius
+                    let y = wave.point.y + sin(angle) * radius * 0.58
+                    pixels.addRect(CGRect(x: x.rounded() - 2, y: y.rounded() - 2, width: 4, height: 4))
+                }
+                context.fill(pixels, with: .color(.white.opacity(1 - wave.age)))
+            }
+        }
+        if let p = studio.game.palm {
+            let line = Path(roundedRect: CGRect(x: p.x - 34, y: p.y, width: 68, height: 5), cornerRadius: 2)
+            context.stroke(line, with: .color(.black.opacity(0.4)), lineWidth: 2)
+            context.fill(line, with: .color(.white.opacity(0.8)))
         }
     }
 
@@ -157,9 +188,9 @@ struct Stage: View {
                         if NSEvent.modifierFlags.contains(.option) || cameraStart != nil {
                             zoom(1, event.translation)
                         } else {
-                            move(event.location, event.velocity)
+                            move(event.location, event.time.timeIntervalSinceReferenceDate)
                         }
-                    }.onEnded { event in end(event.location, event.velocity) }
+                    }.onEnded { event in end(event.location, event.time.timeIntervalSinceReferenceDate) }
                 )
                 .simultaneousGesture(
                     MagnifyGesture().onChanged { zoom($0.magnification, .zero) }.onEnded { _ in cancel() })
@@ -167,8 +198,8 @@ struct Stage: View {
     }
 
     private func zoom(_ scale: Double, _ delta: CGSize) {
-        guard studio.draft == nil, studio.game.grabbed == nil else { return }
-        if cameraStart == nil { studio.game.obstacle = nil; cameraStart = field.camera }
+        guard studio.draft == nil else { return }
+        if cameraStart == nil { cancel(); cameraStart = field.camera }
         guard let original = cameraStart else { return }
         studio.camera = Camera(
             zoom: (original.zoom * scale).bounded(1, 6),
@@ -176,7 +207,7 @@ struct Stage: View {
                 width: original.offset.width + delta.width, height: original.offset.height + delta.height))
     }
 
-    private func move(_ location: CGPoint, _ speed: CGSize) {
+    private func move(_ location: CGPoint, _ time: Double) {
         let p = field.point(location)
         if studio.draft != nil {
             if field.rect.contains(location) {
@@ -186,23 +217,27 @@ struct Stage: View {
         }
         if building || cameraStart != nil { return }
         if start == nil {
-            start = location; selected = studio.game.hit(at: p, radius: 22 / field.scale)
+            guard field.rect.contains(location) else { return }
+            start = location
+            selected =
+                studio.game.continuingCall(near: p) ? nil : studio.game.hit(at: p, radius: 22 / field.scale)
         }
         guard let start else { return }
+        motion.sample(location, at: time)
         if let id = selected {
             if !dragStarted && start.distance(to: location) >= 5 { studio.game.grab(id); dragStarted = true }
             if dragStarted {
                 overBox = field.bin.contains(location)
                 studio.game.drag(
                     to: p.offset(0, -10 / field.scale),
-                    velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
+                    feeling: motion.feeling, paused: studio.paused)
             }
         } else {
-            studio.game.obstacle = p
+            studio.game.touchSpace(at: p, moving: start.distance(to: location) >= 7)
         }
     }
-    private func end(_ location: CGPoint, _ speed: CGSize) {
-        defer { cancel() }
+    private func end(_ location: CGPoint, _ time: Double) {
+        defer { clear() }
         if cameraStart != nil { return }
         if studio.draft != nil { studio.draft?.finish(); return }
         let p = field.point(location)
@@ -213,8 +248,9 @@ struct Stage: View {
                 if field.bin.contains(location) {
                     studio.putAway(selected)
                 } else {
+                    motion.sample(location, at: time)
                     if !studio.game.release(
-                        velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
+                        velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
                     {
                         studio.ropeHint = UUID()
                     }
@@ -222,20 +258,27 @@ struct Stage: View {
             } else {
                 studio.game.tap(selected)
             }
-        } else if let start, start.distance(to: location) < 7 {
-            studio.game.call(to: p)
+        } else if let start {
+            motion.sample(location, at: time)
+            let tap = !studio.game.pressing && start.distance(to: location) < 7
+            studio.game.release(velocity: motion.velocity(scale: field.scale))
+            if tap { studio.game.call(to: p) }
         }
     }
     private func cancel() {
-        studio.game.release(); studio.draft?.stroke = []
+        studio.game.cancelTouch(); studio.draft?.stroke = []
+        clear()
+    }
+    private func clear() {
+        motion = TouchTrace()
         cameraStart = nil; start = nil; selected = nil; dragStarted = false; overBox = false
     }
 }
 
 #if os(iOS)
     private struct FingerSurface: UIViewRepresentable {
-        let move: (CGPoint, CGSize) -> Void
-        let end: (CGPoint, CGSize) -> Void
+        let move: (CGPoint, Double) -> Void
+        let end: (CGPoint, Double) -> Void
         let cancel: () -> Void
         let zoom: (Double, CGSize) -> Void
 
@@ -249,9 +292,6 @@ struct Stage: View {
 
         final class Surface: UIView {
             var events: FingerSurface?
-            private var previous: CGPoint?
-            private var timestamp = 0.0
-            private var speed = CGSize.zero
             private var pair: (CGPoint, Double)?
 
             private func update(_ touches: Set<UITouch>, _ event: UIEvent?) {
@@ -267,11 +307,7 @@ struct Stage: View {
                     }
                 } else if pair == nil, let t = touches.first {
                     let p = t.location(in: self)
-                    let dt = max(0.008, t.timestamp - timestamp)
-                    if let previous {
-                        speed = CGSize(width: (p.x - previous.x) / dt, height: (p.y - previous.y) / dt)
-                    }
-                    previous = p; timestamp = t.timestamp; events?.move(p, speed)
+                    events?.move(p, t.timestamp)
                 }
             }
             override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -282,16 +318,16 @@ struct Stage: View {
             }
             override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
                 if let touch = touches.first, pair == nil {
-                    events?.end(touch.location(in: self), touch.timestamp - timestamp > 0.09 ? .zero : speed)
+                    events?.end(touch.location(in: self), touch.timestamp)
                 }
                 if event?.touches(for: self)?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }
                 ) == true {
                     return
                 }
-                clear()
+                if pair != nil { clear() }
             }
             override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { clear() }
-            private func clear() { events?.cancel(); pair = nil; previous = nil; speed = .zero }
+            private func clear() { events?.cancel(); pair = nil }
         }
     }
 #endif

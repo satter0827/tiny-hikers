@@ -13,7 +13,7 @@ enum Fixtures {
             red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
             blue: Double(rgb & 255) / 255, alpha: 1)
     }
-    private static func stamp(_ rows: String) -> CGImage {
+    static func stamp(_ rows: String) -> CGImage {
         let rows = rows.split(separator: "\n")
         let scale = 10
         let w = rows.map(\.count).max()! * scale, h = rows.count * scale

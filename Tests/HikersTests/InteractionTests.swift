@@ -20,7 +20,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
     g.add(.red, at: first.position)
     g.add(.tent, at: second.position)
     g.grab(first.id)
-    g.drag(to: CGPoint(x: 208, y: 120), velocity: .zero)
+    g.drag(to: CGPoint(x: 208, y: 120))
     #expect(g.actors[2].floor == nil)
     #expect(g.shadow(below: CGPoint(x: 200, y: 75)) == second.position)
     for _ in 0..<15 { g.step() }
@@ -63,7 +63,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
             style: .rescue, groupSlot: nil, start: start, end: Ground(index: 0, point: host.position),
             host: host.id, gift: nil, elapsed: 0, duration: 88))
     g.grab(host.id)
-    g.drag(to: CGPoint(x: 246, y: 100), velocity: .zero)
+    g.drag(to: CGPoint(x: 246, y: 100))
     g.step()
     #expect(g.actors[1].position == start)
     g.release()
@@ -120,7 +120,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
     game.step()
     #expect(game.actors.last?.support == game.actors[1].id)
     game.grab(game.actors[0].id)
-    game.drag(to: CGPoint(x: 145, y: 185), velocity: .zero)
+    game.drag(to: CGPoint(x: 145, y: 185))
     #expect(game.actors[1].floor == nil && game.actors.last?.support == nil)
     game.release()
     #expect(game.isRestorable)

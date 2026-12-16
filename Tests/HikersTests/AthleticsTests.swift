@@ -35,7 +35,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     }
     #expect(g.actors[0].floor == 0)
     g.grab(id)
-    g.drag(to: CGPoint(x: 180, y: 90), velocity: .zero)
+    g.drag(to: CGPoint(x: 180, y: 90))
     g.release()
     #expect(g.actors[0].floor == nil)
     g.advance(230)
@@ -145,7 +145,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     guard case .balancing = g.actors[0].peril else { Issue.record("未接地の崖際で踏ん張らない"); return }
     let pose = g
     g.grab(id)
-    g.drag(to: CGPoint(x: 95, y: 140), velocity: .zero)
+    g.drag(to: CGPoint(x: 95, y: 140))
     g.release()
     g.advance(24)
     #expect(g.actors[0].floor == 0)
@@ -171,7 +171,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     for _ in 0..<150 { g.step(); if g.actors[0].visible { break } }
     g.advance(21)
     #expect(g.actors[0].peril != nil)
-    g.grab(id); g.drag(to: CGPoint(x: 135, y: 85), velocity: .zero); g.release()
+    g.grab(id); g.drag(to: CGPoint(x: 135, y: 85)); g.release()
     g.advance(24)
     #expect(g.actors[0].peril == nil && g.actors[0].floor == 0)
 }
@@ -342,7 +342,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
                 case 0: _ = g.remove(id)
                 case 1: g.tap(id)
                 case 2, 3:
-                    g.grab(id); g.drag(to: point(), velocity: .zero);
+                    g.grab(id); g.drag(to: point());
                     g.release(velocity: CGPoint(x: Double(index(900) - 450), y: Double(index(800) - 400)))
                 case 4: g.call(to: point(), all: round % 17 == 0)
                 default: g.addBridge(from: point(), to: point())
@@ -364,7 +364,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     game.step()
     let owner = game.actors[0].id
     game.grab(owner)
-    game.drag(to: CGPoint(x: 154, y: 84), velocity: .zero)
+    game.drag(to: CGPoint(x: 154, y: 84))
     game.step()
     #expect(game.actors[1].carriedBy == owner)
     game.release()
@@ -385,7 +385,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     studio.game.advance(50)
     let rope = try #require(studio.game.actors.last)
     studio.game.grab(rope.id)
-    studio.game.drag(to: studio.game.actors.first { $0.id == red.id }!.center, velocity: .zero)
+    studio.game.drag(to: studio.game.actors.first { $0.id == red.id }!.center)
     let success = studio.game.release()
     #expect(!success && studio.game.actors.last == rope)
 }

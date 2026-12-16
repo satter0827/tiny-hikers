@@ -138,8 +138,18 @@ extension Simulation {
             } else {
                 a.angle = 0
                 a.peril = .hanging(foot, Int(60 + random() * 90))
-                for i in actors.indices
-                where actors[i].kind.person && actors[i].settled && actors[i].floor == foot.index {
+                let candidates = actors.indices.filter {
+                    let helper = actors[$0]
+                    return helper.kind.person && helper.settled && helper.floor == foot.index && !helper.keen
+                        && !helper.responding
+                }
+                let people = actors
+                if let i = pick(
+                    candidates,
+                    weight: {
+                        people[$0].interest(at: foot.point) * (people[$0].kind == .yellow ? 3 : 1)
+                    })
+                {
                     actors[i].target = nil; actors[i].goal = foot.point; actors[i].wait = 0
                 }
             }

@@ -44,21 +44,21 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     #expect(g.actors[0].id == original[0].id)
 }
 
-@Test func holdingAndShakingReleasesFriends() throws {
+@Test func grabbingOnePersonLeavesNeighboursAlone() throws {
     var g = Simulation(sample: .flan)
     let a = g.actors[1]
     #expect(g.hit(at: a.center, radius: 22) == a.id)
     #expect(g.hit(at: .zero, radius: 22) == nil)
     g.grab(a.id)
-    g.drag(to: center, velocity: CGPoint(x: 620, y: 0))
-    #expect(g.actors.filter { $0.action == .dangling }.count == 3)
-    g.drag(to: center.offset(-25, 0), velocity: CGPoint(x: -550, y: 70))
-    #expect(g.actors.filter { $0.action == .air }.count == 2)
+    g.drag(to: center)
+    #expect(g.actors.filter { $0.action == .dangling }.count == 1)
+    g.drag(to: center.offset(-25, 0))
+    #expect(g.actors.allSatisfy { $0.action != .air })
     #expect(g.grabbed == a.id)
     g.release(velocity: CGPoint(x: 820, y: -760))
     #expect(g.grabbed == nil)
     for _ in 0..<300 { g.step() }
-    g.grab(a.id); g.drag(to: center, velocity: .zero)
+    g.grab(a.id); g.drag(to: center)
     let result = g.remove(a.id)
     let saved = try #require(result)
     #expect(g.grabbed == nil)
@@ -92,7 +92,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
         default: #expect(g.actors[0].action == .wave)
         }
         g.tap(id)
-        g.grab(id); g.drag(to: center.offset(10, -100), velocity: .zero); g.release()
+        g.grab(id); g.drag(to: center.offset(10, -100)); g.release()
         for _ in 0..<180 { g.step() }
         _ = g.remove(id)
         #expect(g.actors[0].target == nil)
@@ -110,7 +110,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     #expect(g.actors[red - 1].floor == nil)
     let restored = g.restore(removed)
     #expect(restored)
-    g.grab(id); g.drag(to: CGPoint(x: 210, y: 330), velocity: .zero); g.release()
+    g.grab(id); g.drag(to: CGPoint(x: 210, y: 330)); g.release()
     #expect(g.floors.count == g.paths.count + 1)
     g.edit([flat])
     #expect(g.floors.count == 1)
@@ -128,7 +128,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     for _ in 0..<90 { g.step() }
     #expect(g.actors[0].position.x < 200)
     g.grab(g.actors[0].id)
-    g.drag(to: CGPoint(x: 0, y: 400), velocity: .zero)
+    g.drag(to: CGPoint(x: 0, y: 400))
     g.release()
     #expect(g.actors[0].action == .air)
     #expect(g.actors[0].position.y > center.y)
@@ -177,7 +177,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     let idResult = g.add(.rice, at: center)
     let id = try #require(idResult)
     g.grab(id)
-    g.drag(to: center.offset(0, -130), velocity: .zero)
+    g.drag(to: center.offset(0, -130))
     for _ in 0..<12 { g.step() }
     #expect(g.actors[1].action == .dangling)
     #expect(g.actors[1].position == center.offset(0, -130))
@@ -212,7 +212,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     let idResult = g.add(.tent, at: flat.at(85))
     let id = try #require(idResult)
     g.grab(id)
-    g.drag(to: CGPoint(x: 300, y: 385), velocity: .zero)
+    g.drag(to: CGPoint(x: 300, y: 385))
     let removedResult = g.remove(id)
     let removed = try #require(removedResult)
     let didRestore = g.restore(removed)
@@ -250,7 +250,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     var g = Simulation(sample: .dogs)
     let bridge = try #require(g.actors.first(where: { $0.kind == .bridge }))
     g.grab(bridge.id)
-    g.drag(to: CGPoint(x: 60, y: 770), velocity: .zero)
+    g.drag(to: CGPoint(x: 60, y: 770))
     let removed = g.remove(bridge.id)
     let saved = try #require(removed)
     let restored = g.restore(saved)
