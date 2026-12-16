@@ -61,9 +61,11 @@ public struct ExpeditionRenderer: Sendable {
         return context
     }
 
-    public func bitmap(frame: Int, width: Int = 1000) -> CGImage? {
+    public func bitmap(frame: Int, width: Int = 1000, height: Int? = nil) -> CGImage? {
         guard (2...4096).contains(width) else { return nil }
-        let h = (Double(width) / plan.trail.canvas.width * plan.trail.canvas.height).rounded()
+        let h =
+            height.map { Double($0) }
+            ?? (Double(width) / plan.trail.canvas.width * plan.trail.canvas.height).rounded()
         guard (2...4096).contains(h), let context = Self.context(width: width, height: Int(h)) else {
             return nil
         }

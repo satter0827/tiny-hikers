@@ -34,7 +34,7 @@ public struct Export: Sendable {
         let file = directory.appendingPathComponent("Summit." + kind.suffix)
         switch kind {
         case .photo:
-            guard let image = scene.bitmap(frame: frame, width: Int(size.width)),
+            guard let image = scene.bitmap(frame: frame, width: Int(size.width), height: Int(size.height)),
                 let target = CGImageDestinationCreateWithURL(
                     file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw MediaError.encode }

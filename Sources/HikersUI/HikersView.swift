@@ -18,6 +18,7 @@ public struct HikersView: View {
     @ViewState private var task: Task<Void, Never>?
     @ViewState private var loading = false
     @ViewState private var exporting = false
+    @ViewState private var saving = false
     @ViewState private var shared: Delivery?
     @ViewState private var message: String?
     @ViewState private var hint: String?
@@ -58,7 +59,7 @@ public struct HikersView: View {
                 .padding(.horizontal, 20).padding(.vertical, 16)
                 .frame(maxWidth: 680, minHeight: proxy.size.height)
                 .frame(maxWidth: .infinity)
-                .disabled(exporting || shared != nil)
+                .disabled(exporting || saving || shared != nil)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -106,18 +107,16 @@ public struct HikersView: View {
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
             case .success(let url):
-                load {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    return try Data(contentsOf: url, options: .mappedIfSafe)
-                }
+                openFile(url)
             case .failure: message = "写真を開けませんでした。別の写真を選んでください。"
             }
         }
         #if os(macOS)
-            .dropDestination(for: Data.self) { items, _ in
-                guard !exporting, let data = items.first else { return false }
-                load { data }
+            .dropDestination(for: URL.self) { items, _ in
+                guard !exporting, !saving, shared == nil, let url = items.first, url.isFileURL else {
+                    return false
+                }
+                openFile(url)
                 return true
             }
             .overlay(alignment: .bottom) {
@@ -162,6 +161,7 @@ public struct HikersView: View {
             ForEach(Mountain.allCases, id: \.self) { mountain in
                 let selected = studio.current.sample == mountain
                 Button {
+                    cancelTask()
                     studio.accept(Project(sample: mountain), now: now)
                 } label: {
                     Text(mountain == .cat ? "ねこ" : (mountain == .ice ? "かき氷" : "プリン"))
@@ -200,7 +200,8 @@ public struct HikersView: View {
                 }
                 .accessibilityLabel("もう一度登る")
                 Button {
-                    studio.edit(); hint = nil
+                    studio.edit()
+                    hint = nil
                 } label: {
                     Label("コースを直す", systemImage: "pencil").font(.subheadline.bold()).frame(minHeight: 44)
                 }.accessibilityIdentifier("edit").disabled(loading)
@@ -222,7 +223,10 @@ public struct HikersView: View {
                 if sample {
                     Button("動画を保存") { export(.video) }
                 } else {
-                    Button("見本へ") { studio.accept(Project(sample: .cat), now: now) }
+                    Button("見本へ") {
+                        cancelTask()
+                        studio.accept(Project(sample: .cat), now: now)
+                    }
                 }
                 Button("記念写真を保存") { export(.photo) }.accessibilityIdentifier("photo")
                 Menu {
@@ -316,6 +320,15 @@ public struct HikersView: View {
 
     private func syncSound() { sound.update(studio, enabled: audible) }
 
+    private func openFile(_ url: URL) {
+        load {
+            guard url.isFileURL else { throw MediaError.photo }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try Data(contentsOf: url)
+        }
+    }
+
     private func cancelTask() {
         task?.cancel()
         task = nil
@@ -354,8 +367,14 @@ public struct HikersView: View {
                 if share {
                     shared = item
                     handedOff = true
-                } else if try await item.save() {
-                    message = kind == .video ? "動画を保存しました。" : "写真を保存しました。"
+                } else {
+                    // Once the system owns the save, it controls cancellation.
+                    saving = true
+                    exporting = false
+                    defer { saving = false }
+                    if try await item.save() {
+                        message = kind == .video ? "動画を保存しました。" : "写真を保存しました。"
+                    }
                 }
             } catch MediaError.permission {
                 message = "写真を追加できません。設定で写真への追加を許可してください。"

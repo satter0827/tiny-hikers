@@ -114,6 +114,32 @@ func movieRoundTrip(sound: Bool) async throws {
     }
 }
 
+@Test func oddPortraitHasOneExportSize() async throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let image = try #require(
+        ExpeditionRenderer(.ice).background.cropping(to: CGRect(x: 120, y: 50, width: 317, height: 501)))
+    let trail = try #require(
+        Trail([CGPoint(x: 0.8, y: 0.67), CGPoint(x: 0.2, y: 0.29)], aspect: 317.0 / 501))
+    let scene = ExpeditionRenderer(photo: image, plan: Expedition(trail: trail))
+    let exporter = Export(scene)
+    let jpg = dir.appendingPathComponent("portrait.jpg")
+    let mp4 = dir.appendingPathComponent("portrait.mp4")
+    try await exporter.write(.photo, to: jpg)
+    try await exporter.write(.video, to: mp4, sound: false)
+    let source = try #require(CGImageSourceCreateWithURL(jpg as CFURL, nil))
+    let still = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: mp4))
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = .zero
+    let (last, actual) = try await generator.image(at: CMTime(value: 239, timescale: 30))
+    #expect(actual == CMTime(value: 239, timescale: 30))
+    #expect(last.width == still.width && last.height == still.height)
+    #expect(last.width == 318 && last.height == 502)
+    let error = try difference(last, still)
+    #expect(error < 8)
+}
+
 @Test func canceledVideoDoesNotLeaveOutput() async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
