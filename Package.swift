@@ -1,0 +1,26 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "TinyHikers",
+    defaultLocalization: "ja",
+    platforms: [.macOS(.v15), .iOS(.v18)],
+    products: [
+        .library(name: "HikersCore", targets: ["HikersCore"]),
+        .library(name: "HikersRendering", targets: ["HikersRendering"]),
+        .library(name: "HikersUI", targets: ["HikersUI"]),
+        .executable(name: "TinyHikersPreview", targets: ["TinyHikersPreview"]),
+    ],
+    targets: [
+        .target(name: "HikersCore"),
+        .target(name: "HikersRendering", dependencies: ["HikersCore"]),
+        .target(name: "HikersMedia", dependencies: ["HikersRendering", "HikersCore"]),
+        .target(name: "HikersUI", dependencies: ["HikersMedia", "HikersRendering", "HikersCore"]),
+        .executableTarget(
+            name: "TinyHikersPreview",
+            dependencies: ["HikersUI", "HikersMedia", "HikersCore", "HikersRendering"],
+            path: "Tools/Preview"),
+        .testTarget(
+            name: "HikersTests", dependencies: ["HikersCore", "HikersRendering", "HikersUI", "HikersMedia"]),
+    ]
+)

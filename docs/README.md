@@ -1,9 +1,7 @@
 # 文書案内
 
-アプリは設計段階です。現在実行できるのはリポジトリの検査です。
-
-**最初の試作は FR-004 の登山演出です。** [写真3枚の演出案](specifications/experience.md#登山の演出)から始め、
-[入力と出力](specifications/architecture.md#初回試作)、[試作の判断基準](specifications/verification.md#試作の進め方)の順に確認してください。
+アプリを試す場合は[使い方](guides/usage.md)、ビルドする場合は[開発ガイド](guides/development.md)から始めてください。
+機能を変更する場合は[要件定義](specifications/requirements.md)の該当行から設計と検証条件を確認してください。
 
 | 目的 | 最初に読む文書 | 確認できること |
 |---|---|---|
