@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     import AppKit
 #endif
 
-struct Delivery: Identifiable {
+final class Delivery: Identifiable, Sendable {
     let id = UUID()
     let kind: Output
     let url: URL
@@ -21,8 +21,18 @@ struct Delivery: Identifiable {
         url = folder.appendingPathComponent("ちいさな登山隊." + kind.suffix)
     }
 
+    // The system may dismiss a share sheet without invoking its completion.
+    deinit { discard() }
+
     func discard() {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    func finishSharing(current: inout Delivery?) -> Bool {
+        discard()
+        guard current?.id == id else { return false }
+        current = nil
+        return true
     }
 
     struct OriginalFile: Error {}
@@ -55,7 +65,8 @@ struct Delivery: Identifiable {
             try Task.checkCancellation()
             try await PHPhotoLibrary.shared().performChanges {
                 let request = PHAssetCreationRequest.forAsset()
-                request.addResource(with: kind == .video ? .video : .photo, fileURL: url, options: nil)
+                request.addResource(
+                    with: self.kind == .video ? .video : .photo, fileURL: self.url, options: nil)
             }
         #else
             let panel = NSSavePanel()
@@ -72,11 +83,11 @@ struct Delivery: Identifiable {
 #if os(iOS)
     struct Sharing: UIViewControllerRepresentable {
         let item: Delivery
-        let finish: (Bool) -> Void
+        let finish: (Delivery, Bool) -> Void
         func makeUIViewController(context: Context) -> UIActivityViewController {
             let controller = UIActivityViewController(activityItems: [item.url], applicationActivities: nil)
             controller.completionWithItemsHandler = { _, _, _, error in
-                DispatchQueue.main.async { finish(error != nil) }
+                DispatchQueue.main.async { finish(item, error != nil) }
             }
             return controller
         }
@@ -85,7 +96,7 @@ struct Delivery: Identifiable {
 #else
     struct Sharing: NSViewRepresentable {
         let item: Delivery
-        let finish: (Bool) -> Void
+        let finish: (Delivery, Bool) -> Void
 
         @MainActor
         final class Coordinator: NSObject, @preconcurrency NSSharingServicePickerDelegate,
@@ -98,19 +109,19 @@ struct Delivery: Identifiable {
             func sharingServicePicker(
                 _ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?
             ) {
-                if service == nil { parent.finish(false) }
+                if service == nil { parent.finish(parent.item, false) }
             }
             func sharingServicePicker(
                 _ sharingServicePicker: NSSharingServicePicker,
                 delegateFor sharingService: NSSharingService
             ) -> NSSharingServiceDelegate? { self }
             func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-                parent.finish(false)
+                parent.finish(parent.item, false)
             }
             func sharingService(
                 _ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error
             ) {
-                parent.finish((error as NSError).code != NSUserCancelledError)
+                parent.finish(parent.item, (error as NSError).code != NSUserCancelledError)
             }
         }
         func makeCoordinator() -> Coordinator { Coordinator(self) }

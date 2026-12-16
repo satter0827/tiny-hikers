@@ -42,7 +42,15 @@ public struct ExpeditionRenderer: Sendable {
         c.setLineCap(.round)
         c.setLineJoin(.round)
         let ink = Ink(c: c)
-        for pose in plan.poses(frame: frame) { ink.hiker(pose) }
+        let poses = plan.poses(frame: frame)
+        let helper = poses[Climber.helper.rawValue]
+        let rookie = poses[Climber.rookie.rawValue]
+        let grip = CGPoint(x: (helper.x + rookie.x) / 2, y: (helper.y + rookie.y) / 2 - 44 * helper.scale)
+        let separation = abs(helper.distance - rookie.distance) / helper.scale
+        let contact = max(0, min(1, (84 - separation) / 20)) * min(helper.reach, rookie.reach)
+        for pose in poses {
+            ink.hiker(pose, on: plan.trail, grip: grip, contact: pose.person == .leader ? 0 : contact)
+        }
         if (Playback.photo..<Playback.photo + 5).contains(frame) {
             c.setFillColor(ink.color(0xfff7df, 0.63 * Double(Playback.photo + 5 - frame) / 5))
             c.fill(rect)
@@ -75,34 +83,40 @@ public struct ExpeditionRenderer: Sendable {
 }
 
 extension Ink {
-    func hiker(_ pose: Pose) {
+    func hiker(_ pose: Pose, on trail: Trail, grip: CGPoint, contact: Double) {
         let red = pose.person == .leader
         let coat = red ? 0xeb4932 : (pose.person == .helper ? 0xffb72d : 0x269d82)
         let shade = red ? 0xab3024 : (pose.person == .helper ? 0xe78322 : 0x166651)
         let face = pose.gaze
         let turn = face < 0 ? -1.0 : 1.0
+        let target = grip.applying(c.ctm)
         c.saveGState()
         defer { c.restoreGState() }
         c.translateBy(x: pose.x, y: pose.y)
-        c.scaleBy(x: cos(pose.angle) < 0 ? -pose.scale : pose.scale, y: pose.scale)
-        let slope = min(1.1, max(-1.1, sin(pose.angle) / max(0.01, abs(cos(pose.angle)))))
+        let facing = cos(pose.angle) < 0 ? -1.0 : 1.0
+        c.scaleBy(x: facing * pose.scale, y: pose.scale)
+        let incline = atan2(sin(pose.angle), abs(cos(pose.angle)))
         let seat = 15 * pose.sit
         let hip = -25.0 - pose.lift + seat
         for side in [-1.0, 1.0] {
-            let x = side * (9 + 7.5 * pose.stride) + 9 * pose.sit
-            let ground = slope * x
+            let foot = trail.foothold(for: pose, side: side)
+            let x = facing * (foot.x - pose.x) / pose.scale
+            let ground = (foot.y - pose.y) / pose.scale
             let raised = max(0, side * pose.stride) * 11
             let ankle = ground - raised - 5
             c.saveGState()
             c.setAlpha(0.26)
-            oval(x, ground + 1, 12, 3, dark)
+            c.translateBy(x: x, y: ground)
+            c.rotate(by: incline)
+            oval(0, 1, 12, 3, dark)
             c.restoreGState()
             let knee = (x * 0.64 + turn * (5 + pose.sit * 7), (hip + ankle) / 2 - raised / 2 - seat / 2)
             line([(side * 6, hip), knee, (x, ankle)], dark, 10)
             line([(side * 6, hip), knee, (x, ankle)], 0x465560, 5)
             c.saveGState()
-            c.translateBy(x: x, y: ankle)
-            c.rotate(by: atan(slope))
+            c.translateBy(x: x, y: ground - raised)
+            c.rotate(by: incline)
+            c.translateBy(x: 0, y: -5)
             box(-8, -5, 18, 10, 4, 0x79432e, dark)
             c.restoreGState()
         }
@@ -120,9 +134,14 @@ extension Ink {
             let signal = front ? pose.wave : 0
             let reach = front ? pose.reach : 0
             let pole = front ? pose.flag : 0
-            let handX = 19 * side + side * pose.stride * 9 + 12 * signal + 16 * reach + 8 * pole
-            let handY =
+            var handX = 19 * side + side * pose.stride * 9 + 12 * signal + 16 * reach + 8 * pole
+            var handY =
                 -7 - abs(pose.stride) * 8 - 39 * signal - 13 * pole - (turn > 0 ? 35 : -10) * reach
+            if front && contact > 0 {
+                let local = target.applying(c.ctm.inverted())
+                handX += (local.x - handX) * contact
+                handY += (local.y - handY) * contact
+            }
             let arm: [Point] = [(side * 12, -22), (side * 20, -15 - 12 * signal), (handX, handY)]
             line(arm, dark, 12)
             line(arm, coat, 7)

@@ -115,6 +115,56 @@ private func twoSubjects() throws -> Subjects {
     for tool in EditTool.allCases { #expect(!tool.instruction.isEmpty) }
 }
 
+@Test func invalidStrokeCannotCommitPreviousRoute() {
+    var studio = Studio(now: 0)
+    studio.edit()
+    studio.tool = .trace
+    let accepted = studio.input([top, top])
+    #expect(!accepted)
+    studio.commit(now: 2)
+    #expect(studio.editing)
+    #expect(studio.revision == 0)
+    let retried = studio.input([start, top])
+    #expect(retried)
+    studio.commit(now: 3)
+    #expect(studio.current.trail?.points == [start, top])
+}
+
+@Test func cancelPreservesTheLastPlayingFrame() {
+    var studio = Studio(now: 0)
+    studio.playback.update(now: 7.99)
+    studio.edit()
+    studio.cancel(now: 15)
+    #expect(studio.playback.frame == Playback.count - 1)
+}
+
+@Test func interruptedPhotoDoesNotPlayBehindTheEditor() {
+    var studio = Studio(now: 0)
+    studio.setActive(false, now: 1)
+    studio.accept(Project(sample: .pudding), now: 3)
+    studio.playback.update(now: 15)
+    #expect(!studio.playback.playing && studio.playback.frame == 0)
+    studio.edit()
+    studio.setActive(true, now: 20)
+    #expect(!studio.playback.playing)
+    studio.cancel(now: 21)
+    studio.playback.update(now: 22)
+    #expect(studio.playback.frame == 30)
+    studio.playback.seek(82)
+    studio.edit()
+    studio.setActive(false, now: 25)
+    studio.cancel(now: 26)
+    studio.setActive(true, now: 30)
+    #expect(!studio.playback.playing && studio.playback.frame == 82)
+    studio.edit()
+    for tool in EditTool.allCases {
+        studio.tool = tool
+        studio.input([])
+        #expect(!studio.canCommit)
+        #expect(studio.instruction != tool.instruction)
+    }
+}
+
 #if os(macOS)
     @Test func confirmedReplacementPreservesOriginalAndSurvivesFailure() throws {
         let item = try Delivery(.photo)
@@ -153,4 +203,35 @@ private func twoSubjects() throws -> Subjects {
         item.discard()
         #expect(!FileManager.default.fileExists(atPath: item.url.path))
     }
+}
+
+@Test func lateShareCompletionCannotDiscardAnotherExport() throws {
+    let first = try Delivery(.photo)
+    let second = try Delivery(.video)
+    defer {
+        first.discard()
+        second.discard()
+    }
+    try Data([1]).write(to: first.url)
+    try Data([2]).write(to: second.url)
+    var active: Delivery? = second
+    let finished = first.finishSharing(current: &active)
+    #expect(!finished)
+    #expect(!FileManager.default.fileExists(atPath: first.url.path))
+    #expect(active?.id == second.id)
+    #expect(try Data(contentsOf: second.url) == Data([2]))
+    let done = second.finishSharing(current: &active)
+    #expect(done)
+    #expect(active == nil)
+    #expect(!FileManager.default.fileExists(atPath: second.url.path))
+}
+
+@Test func abandonedShareCleansUpAfterTheLastOwnerReleasesIt() throws {
+    func prepare() throws -> URL {
+        let item = try Delivery(.photo)
+        try Data([3]).write(to: item.url)
+        return item.url
+    }
+    let url = try prepare()
+    #expect(!FileManager.default.fileExists(atPath: url.path))
 }

@@ -29,7 +29,7 @@ ruby scripts/test_check_docs.rb
 ### 動作を確認する
 
 1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
-2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で利用可能な新しいランタイムのiPhoneを選び、起動、見本の選択、再生と編集のUIテストを実行します。端末を指定する場合は `SIMULATOR_ID` を設定します。
+2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で起動、見本の選択、再生、山頂の移動、短い線を描いた後の再入力を検査します。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
 3. `make release` で実機向けに署名なしでビルドし、arm64と写真追加の目的文を検査します。この成果物だけでは端末にインストールできません。
 4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。
 5. 実機では写真の選択、オフラインでの解析、縦横の向き、長時間の再生、写真追加の許可と拒否、共有先での再生、原本の保持を確認します。[30枚の評価](../specifications/verification.md#被写体と経路)は見本と分け、集計結果だけを記録します。

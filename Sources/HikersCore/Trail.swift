@@ -11,7 +11,7 @@ extension CGPoint {
     func scaled(to size: CGSize) -> CGPoint { CGPoint(x: x * size.width, y: y * size.height) }
 }
 
-/// Source points are top-left normalized. Arc lengths and contact angles use image units.
+/// Points are top-left normalized. Distances measure space for the formation.
 public struct Trail: Sendable {
     public let points: [CGPoint]
     public let canvas: CGSize
@@ -21,31 +21,41 @@ public struct Trail: Sendable {
     public let performance: Performance
     private let distances: [Double]
     public static let minimumLength = 0.14
+    // A standing climber is about twice as tall as wide. On a vertical segment
+    // they need twice the separation to leave each other's faces visible.
+    private static let verticalWeight = 0.5
+    private static let minimumTravel = 375.0
+    static let spacing = 76.0
 
     public init?(_ input: [CGPoint], aspect: Double) {
         guard aspect.isFinite, aspect > 0 else { return nil }
         let size = CGSize(width: 900 * aspect, height: 900)
+        guard size.width.isFinite else { return nil }
         let unit = min(size.width, size.height)
         var kept = [CGPoint]()
         var offsets = [Double]()
         var total = 0.0
+        var arc = 0.0
         var clearance = Double.infinity
-        for p in input {
+        for (index, p) in input.enumerated() {
             guard (0...1).contains(p.x), (0...1).contains(p.y) else { return nil }
             let q = p.scaled(to: size)
             if let previous = kept.last {
-                let step = previous.scaled(to: size).distance(to: q)
-                if step < unit * 0.001 { continue }
-                total += step
+                let last = previous.scaled(to: size)
+                let step = last.distance(to: q)
+                if step == 0 || (index + 1 < input.count && step < unit * 0.001) { continue }
+                let next = total + hypot(q.x - last.x, (q.y - last.y) * Self.verticalWeight)
+                guard next.isFinite, next > total else { continue }
+                total = next
+                arc += step
             }
-            clearance = min(clearance, q.y / 125, q.x / 59, (size.width - q.x) / 59, (size.height - q.y) / 18)
+            clearance = min(clearance, q.y / 126, q.x / 72, (size.width - q.x) / 72, (size.height - q.y) / 24)
             kept.append(p)
             offsets.append(total)
         }
-        guard kept.count >= 2, total >= unit * Self.minimumLength else { return nil }
-        let ratio = min(unit / 900, total / 465, clearance)
+        guard kept.count >= 2, arc >= unit * Self.minimumLength else { return nil }
+        let ratio = min(unit / 900, total / Self.minimumTravel, clearance)
         guard ratio >= unit / 4000 else { return nil }
-        self.scale = ratio
         self.canvas = size
         self.points = kept
         self.distances = offsets
@@ -65,7 +75,11 @@ public struct Trail: Sendable {
                 best = offsets[j]
             }
         }
+        // Leave room for all three at the false summit, including an approach.
+        let peakScale = (best ?? total) / (Self.spacing * 2.5)
+        if peakScale < unit / 4000 { best = nil }
         firstPeak = best
+        scale = best == nil ? ratio : min(ratio, peakScale)
         // Include the interpolated boundary when a single stroke has few samples.
         let boundary = total * 0.72
         let tolerance = 0.043 * unit / size.height
@@ -78,7 +92,7 @@ public struct Trail: Sendable {
                 break
             }
         }
-        performance = best != nil ? .peaks : (plateau || slope < total * 0.25 ? .picnic : .rescue)
+        performance = best != nil ? .peaks : (plateau || slope < arc * 0.25 ? .picnic : .rescue)
     }
 
     public func position(at distance: Double) -> CGPoint {
@@ -97,6 +111,12 @@ public struct Trail: Sendable {
         let a = position(at: distance - 8 * scale)
         let b = position(at: distance + 8 * scale)
         return atan2(b.y - a.y, b.x - a.x)
+    }
+
+    public func foothold(for pose: Pose, side: Double) -> CGPoint {
+        let offset = side * (9 + 7.5 * pose.stride) + 9 * pose.sit
+        let factor = hypot(cos(pose.angle), sin(pose.angle) * Self.verticalWeight)
+        return position(at: pose.distance + offset * scale * factor)
     }
 }
 
@@ -136,7 +156,7 @@ public struct Subjects: Sendable {
         guard candidates.contains(id), aspect.isFinite, aspect > 0 else { return nil }
         var segments = [[CGPoint]](), segment = [CGPoint]()
         let step = max(1, width / 400)
-        let edge = min(0.07, 0.07 / aspect)
+        let edge = min(0.08, 0.08 / aspect)
         func finish() {
             if segment.count >= 3 { segments.append(segment) }
             segment = []
@@ -165,9 +185,11 @@ public struct Subjects: Sendable {
             guard let index = smoothed.indices.min(by: { score(smoothed[$0]) < score(smoothed[$1]) }) else {
                 return nil
             }
-            let path =
-                index >= smoothed.count / 2 ? Array(smoothed[...index]) : Array(smoothed[index...].reversed())
-            guard let trail = Trail(path, aspect: aspect) else { return nil }
+            let approaches = [Array(smoothed[...index]), Array(smoothed[index...].reversed())]
+            guard
+                let trail = approaches.compactMap({ Trail($0, aspect: aspect) })
+                    .max(by: { $0.length * $0.scale < $1.length * $1.scale })
+            else { return nil }
             let rank = goal == nil ? -trail.length * trail.scale : score(smoothed[index])
             return (rank, trail)
         }

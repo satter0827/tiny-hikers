@@ -17,13 +17,13 @@
 
 | ID | 達成したいこと | 状態 | 設計 | 検証条件 |
 |---|---|---|---|---|
-| FR-001 | 静止画を1枚選び、設定なしで登山を始められる | [実装済み](../engineering-log/2026-12-16-app.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
-| FR-002 | 登る被写体を抽出し、候補が複数あれば選び直せる | [実装済み](../engineering-log/2026-12-16-app.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
-| FR-003 | 形に沿った経路を作り、山頂の指定や一筆で修正できる | [実装済み](../engineering-log/2026-12-16-app.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
-| FR-004 | 3人が地形に応じた芝居を一つ見せ、全員で記念撮影する | [実装済み](../engineering-log/2026-12-16-app.md) | [登山の演出](experience.md#登山の演出) | [登山の再生](verification.md#登山の再生) |
-| FR-005 | 動画と記念写真をそれぞれ保存・共有できる | [実装済み](../engineering-log/2026-12-16-app.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
-| NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-app.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
-| NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-app.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
+| FR-001 | 静止画を1枚選び、設定なしで登山を始められる | [実装済み](../engineering-log/2026-12-16-review.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
+| FR-002 | 登る被写体を抽出し、候補が複数あれば選び直せる | [実装済み](../engineering-log/2026-12-16-review.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
+| FR-003 | 形に沿った経路を作り、山頂の指定や一筆で修正できる | [実装済み](../engineering-log/2026-12-16-review.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
+| FR-004 | 3人が地形に応じた芝居を一つ見せ、全員で記念撮影する | [実装済み](../engineering-log/2026-12-16-review.md) | [登山の演出](experience.md#登山の演出) | [登山の再生](verification.md#登山の再生) |
+| FR-005 | 動画と記念写真をそれぞれ保存・共有できる | [実装済み](../engineering-log/2026-12-16-review.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
+| NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
+| NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 
 ## 検証方法
 
