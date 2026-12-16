@@ -25,8 +25,30 @@ struct Delivery: Identifiable {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
+    struct OriginalFile: Error {}
+
+    #if os(macOS)
+        // Only the save panel may authorize replacement. Keep the original read-only.
+        func writeConfirmed(to destination: URL, protecting original: URL?) throws {
+            if let original {
+                let source = original.standardizedFileURL.resolvingSymlinksInPath()
+                let target = destination.standardizedFileURL.resolvingSymlinksInPath()
+                guard source != target else { throw OriginalFile() }
+                if FileManager.default.fileExists(atPath: target.path),
+                    FileManager.default.fileExists(atPath: source.path)
+                {
+                    let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+                    let a = try source.resourceValues(forKeys: keys).fileResourceIdentifier
+                    let b = try target.resourceValues(forKeys: keys).fileResourceIdentifier
+                    if let a, let b, a.isEqual(b) { throw OriginalFile() }
+                }
+            }
+            try Data(contentsOf: url, options: .mappedIfSafe).write(to: destination, options: .atomic)
+        }
+    #endif
+
     @MainActor
-    func save() async throws -> Bool {
+    func save(protecting original: URL?) async throws -> Bool {
         #if os(iOS)
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else { throw MediaError.permission }
@@ -41,7 +63,7 @@ struct Delivery: Identifiable {
             panel.nameFieldStringValue = url.lastPathComponent
             panel.canCreateDirectories = true
             guard await panel.begin() == .OK, let destination = panel.url else { return false }
-            try FileManager.default.copyItem(at: url, to: destination)
+            try writeConfirmed(to: destination, protecting: original)
         #endif
         return true
     }

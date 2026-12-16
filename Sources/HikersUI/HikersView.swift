@@ -321,7 +321,7 @@ public struct HikersView: View {
     private func syncSound() { sound.update(studio, enabled: audible) }
 
     private func openFile(_ url: URL) {
-        load {
+        load(original: url) {
             guard url.isFileURL else { throw MediaError.photo }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -336,7 +336,7 @@ public struct HikersView: View {
         exporting = false
     }
 
-    private func load(_ data: @escaping @Sendable () async throws -> Data) {
+    private func load(original: URL? = nil, _ data: @escaping @Sendable () async throws -> Data) {
         cancelTask()
         loading = true
         task = Task {
@@ -344,7 +344,7 @@ public struct HikersView: View {
             do {
                 let photo = try await Photo.load(data())
                 try Task.checkCancellation()
-                studio.accept(Project(photo: photo), now: now)
+                studio.accept(Project(photo: photo, original: original), now: now)
                 hint = nil
             } catch {
                 if !Task.isCancelled { message = "写真を読み込めませんでした。別の写真を選んでください。" }
@@ -372,10 +372,12 @@ public struct HikersView: View {
                     saving = true
                     exporting = false
                     defer { saving = false }
-                    if try await item.save() {
+                    if try await item.save(protecting: studio.current.original) {
                         message = kind == .video ? "動画を保存しました。" : "写真を保存しました。"
                     }
                 }
+            } catch is Delivery.OriginalFile {
+                message = "元の写真は上書きできません。別の名前か保存先を選んでください。"
             } catch MediaError.permission {
                 message = "写真を追加できません。設定で写真への追加を許可してください。"
             } catch {

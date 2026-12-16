@@ -115,6 +115,33 @@ private func twoSubjects() throws -> Subjects {
     for tool in EditTool.allCases { #expect(!tool.instruction.isEmpty) }
 }
 
+#if os(macOS)
+    @Test func confirmedReplacementPreservesOriginalAndSurvivesFailure() throws {
+        let item = try Delivery(.photo)
+        defer { item.discard() }
+        let dir = item.url.deletingLastPathComponent()
+        let source = dir.appendingPathComponent("source.jpg")
+        let alias = dir.appendingPathComponent("alias.jpg")
+        let output = dir.appendingPathComponent("edited.jpg")
+        try Data([1]).write(to: source)
+        try FileManager.default.linkItem(at: source, to: alias)
+        try Data([2]).write(to: item.url)
+        try item.writeConfirmed(to: output, protecting: source)
+        try Data([3]).write(to: item.url)
+        try item.writeConfirmed(to: output, protecting: source)
+        for url in [source, alias] {
+            #expect(throws: Delivery.OriginalFile.self) {
+                try item.writeConfirmed(to: url, protecting: source)
+            }
+        }
+        try FileManager.default.removeItem(at: item.url)
+        #expect(throws: (any Error).self) { try item.writeConfirmed(to: output, protecting: source) }
+        #expect(try Data(contentsOf: source) == Data([1]))
+        #expect(try Data(contentsOf: alias) == Data([1]))
+        #expect(try Data(contentsOf: output) == Data([3]))
+    }
+#endif
+
 @MainActor @Test func displayCoordinatesAndTemporaryFiles() throws {
     let size = CGSize(width: 200, height: 400)
     #expect(Stage.normalize(CGPoint(x: 50, y: 200), in: size) == CGPoint(x: 0.25, y: 0.5))

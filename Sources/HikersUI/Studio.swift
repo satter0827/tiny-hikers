@@ -20,6 +20,7 @@ enum EditTool: String, CaseIterable {
 struct Project {
     let photo: Photo
     let sample: Mountain?
+    let original: URL?
     var subject: UInt8?
     var trail: Trail?
     var performance: Performance?
@@ -27,12 +28,14 @@ struct Project {
     init(sample: Mountain) {
         let scene = ExpeditionRenderer(sample)
         self.sample = sample
+        original = nil
         photo = Photo(image: scene.background, subjects: nil)
         trail = scene.plan.trail
         performance = scene.plan.performance
     }
 
-    init(photo: Photo) {
+    init(photo: Photo, original: URL? = nil) {
+        self.original = original
         sample = nil
         self.photo = photo
         guard let subjects = photo.subjects else { return }
