@@ -1,0 +1,41 @@
+# Local working files
+.DS_Store
+*.swp
+*.tmp
+.env
+.env.*
+!.env.example
+/private/
+/local/
+/fixtures-private/
+
+# Unpublished planning material
+concept.md
+concept-prompt.txt
+nekoyama.png
+ios-paid-market-*.md
+
+# Xcode and Swift
+DerivedData/
+build/
+.build/
+.swiftpm/xcode/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+*.xcarchive
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Signing and credentials
+*.mobileprovision
+*.provisionprofile
+*.p8
+*.p12
+*.pem
+*.cer
+*.key
+*.keychain
+*.keychain-db
+*.secrets.xcconfig
