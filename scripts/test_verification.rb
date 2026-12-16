@@ -36,7 +36,11 @@ class VerificationTest < Minitest::Test
         echo $$ > ready
         exec sleep 30
       fi
-      if test -n "${HISTORY:-}"; then echo '{}' > "$HISTORY"; fi
+      if test -n "${HISTORY:-}"; then
+        echo '{}' > "$HISTORY"
+        # Place the new history beyond the current filesystem clock tick.
+        ruby -rfileutils -e 'FileUtils.touch(ARGV.fetch(0), mtime: Time.now + 1)' "$HISTORY"
+      fi
       exit "${RESULT:-0}"
     SH
     results("testOne", "testTwo")
@@ -104,6 +108,7 @@ class VerificationTest < Minitest::Test
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
     assert_equal "{}\n", File.read("#{@root}/build/ui-events.jsonl")
     assert_equal 0o600, File.stat("#{@root}/build/ui-events.jsonl").mode & 0o777
+    FileUtils.touch(history, mtime: Time.at(0))
     FileUtils.touch("#{@root}/one")
     assert_equal 0, run_sim, @output
     assert File.exist?("#{@root}/one")
