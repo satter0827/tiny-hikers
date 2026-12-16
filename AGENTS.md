@@ -1,10 +1,10 @@
 # Tiny Hikers の作業規則
 
-1. [文書案内](docs/README.md)から対象の要件、設計、検証条件を特定する。開発記録は判断の経緯が必要なときに読む。
+1. [文書案内](docs/README.md)から対象を特定する。要件IDが分かる場合は `ruby scripts/check_docs.rb FR-003` のように指定し、表示された要件・設計・検証条件の3か所を読む。開発記録は経緯や根拠の確認に使う。
 2. 変更前に `git status --short` で作業中の差分を確認する。対象外の変更は維持する。
 3. 仕様に影響する変更では、[要件定義](docs/specifications/requirements.md)のIDを起点に、設計、実装、検証、該当する手順を同じ変更で更新する。変更のない文書は触らない。
 4. [開発・運用設計](docs/specifications/lifecycle.md)で自動化の範囲と人が判断する事項を確認する。未実施の検証は未実施と記載する。
-5. [開発ガイド](docs/guides/development.md)に従い `ruby scripts/check_docs.rb` と対象機能の検査を実行する。変更点、検証結果、未確認事項を報告する。
+5. [開発ガイド](docs/guides/development.md)に従い `ruby scripts/check_docs.rb`、`ruby scripts/test_check_docs.rb`、対象機能の検査を実行する。変更点、検証結果、未確認事項を報告する。
 
 ## 公開前の確認
 
