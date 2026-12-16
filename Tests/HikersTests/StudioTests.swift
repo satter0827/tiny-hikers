@@ -204,6 +204,18 @@ import Testing
     #expect(!studio.frozen)
 }
 
+@Test(arguments: [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)])
+func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
+    let field = Field.opening(in: area, insets: .init())
+    let frame = field.printRect
+    let photo = field.photoRect
+    #expect(frame.contains(photo))
+    #expect(photo.contains(CGPoint(x: frame.midX, y: frame.midY)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.minY + 1)))
+    #expect(!photo.contains(CGPoint(x: frame.midX, y: frame.maxY - 1)))
+    #expect(photo.minX > frame.minX && photo.maxX < frame.maxX)
+}
+
 @MainActor @Test func openingSupportsPlayWithoutAPhoto() throws {
     let studio = Studio()
     #expect(studio.onFrame)
@@ -234,6 +246,50 @@ import Testing
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     studio.capture()
     #expect(studio.clip.count == 1)
+}
+
+@MainActor @Test func aDragOnlyAffectsThePlaygroundWhereItStarted() throws {
+    let studio = Studio()
+    let id = try #require(studio.game.actors.first?.id)
+    studio.game.grab(id)
+    studio.game.drag(to: CGPoint(x: 180, y: 390), velocity: .zero)
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+    studio.game.grab(id)
+    studio.choose(.flan)
+    let sample = studio.game.actors
+    #expect(sample.contains { $0.id == id })
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.actors == sample)
+    studio.game.grab(id)
+    studio.interrupt()
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 3)
+    studio.game.grab(id)
+    studio.finishDrag(id, overDock: true, velocity: .zero)
+    #expect(studio.game.population == 2)
+    studio.goBack()
+    #expect(studio.game.grabbed == nil && studio.game.population == 3)
+}
+
+@MainActor @Test func undoBelongsToThePlaygroundThatRemovedTheItem() throws {
+    let studio = Studio()
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+    studio.place(.tent)
+    let tent = try #require(studio.game.actors.last)
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    #expect(studio.deleted == nil)
+    studio.choose(.cat)
+    studio.putAway(try #require(studio.game.actors.first).id)
+    studio.goBack()
+    #expect(studio.deleted == tent)
+    studio.undo()
+    #expect(studio.game.actors.contains { $0.id == tent.id && $0.kind == .tent })
+    studio.putAway(tent.id)
+    studio.choose(.dogs)
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.deleted == nil)
 }
 
 @MainActor @Test func samplesNeverReplaceThePersonalSession() throws {

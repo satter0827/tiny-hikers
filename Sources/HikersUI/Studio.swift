@@ -70,7 +70,7 @@ struct Draft {
     private let store: WorldStore?
     private(set) var world: World
     // Keep just the original session, even when moving between several samples.
-    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording)?
+    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording, deleted: Actor?)?
     var sampling: Bool { home != nil }
     var onFrame: Bool { world.image == nil && draft == nil }
     var image: CGImage? { draft?.image ?? world.image }
@@ -161,7 +161,7 @@ struct Draft {
                 feedback = Self.saveError
                 return
             }
-            home = (world, camera, paused, recording)
+            home = (world, camera, paused, recording, deleted)
         }
         replace(World(sample: sample))
     }
@@ -172,6 +172,7 @@ struct Draft {
         camera = home.camera
         paused = home.paused
         recording = home.recording
+        deleted = home.deleted
         self.home = nil
     }
 
@@ -239,6 +240,14 @@ struct Draft {
             }
         } else {
             anchor = game.paths.nearest(point)?.point
+        }
+    }
+    func finishDrag(_ id: Int, overDock: Bool, velocity: CGPoint) {
+        guard game.grabbed == id else { return }
+        if overDock && !onFrame {
+            putAway(id)
+        } else {
+            game.release(velocity: velocity)
         }
     }
     func putAway(_ id: Int) {
