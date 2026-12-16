@@ -3,6 +3,9 @@ import Foundation
 struct Signal: Codable, Sendable {
     static let duration = Int(0.7 * Double(Simulation.frequency))
     static let radius = 42.0
+    static let safeDrop = 12.0...320.0
+    static let sidestep = 45.0
+    static let landingMargin = 6.0
     let point: CGPoint
     var tick: Int
     var count = 0
@@ -13,15 +16,41 @@ extension Array where Element == Ridge {
     /// One-way paths allow a deliberate step down, but never through a second ledge.
     func descent(from origin: Int, to foot: Ground) -> CGPoint? {
         let upper = self[origin], lower = self[foot.index]
-        let left = Swift.max(upper.left, lower.left + 12)
-        let right = Swift.min(upper.right, lower.right - 12)
+        let left = Swift.max(upper.left, lower.left + Signal.landingMargin)
+        let right = Swift.min(upper.right, lower.right - Signal.landingMargin)
         guard left <= right else { return nil }
         let start = upper.at(foot.point.x.bounded(left, right))
         let end = lower.at(start.x)
-        guard (12...320).contains(end.y - start.y),
+        guard Signal.safeDrop.contains(end.y - start.y),
             landing(from: start.offset(0, 1), to: end)?.index == foot.index
         else { return nil }
         return start
+    }
+
+    // If a friend blocks the preferred spot, check the entire arc before stepping down.
+    func dropVelocity(from lip: CGPoint, to foot: Ground) -> CGPoint? {
+        let lower = self[foot.index]
+        let target = lower.at(foot.point.x.bounded(lip.x - Signal.sidestep, lip.x + Signal.sidestep))
+        guard abs(target.x - lip.x) <= Signal.sidestep, Signal.safeDrop.contains(target.y - lip.y) else {
+            return nil
+        }
+        let start = lip.offset(0, 1)
+        let time = sqrt(2 * (target.y - start.y) / Simulation.gravity)
+        let vx = (target.x - start.x) / time
+        let dt = Simulation.dt
+        var previous = start
+        for frame in 1...Int(ceil(time / dt)) {
+            let t = Double(frame) * dt
+            let point = start.offset(vx * t, Simulation.gravity * t * (t + dt) / 2)
+            if let hit = landing(from: previous, to: point) {
+                guard hit.index == foot.index, hit.point.x >= lower.left + Signal.landingMargin,
+                    hit.point.x <= lower.right - Signal.landingMargin
+                else { return nil }
+                return CGPoint(x: vx, y: 0)
+            }
+            previous = point
+        }
+        return nil
     }
 }
 

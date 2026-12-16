@@ -163,6 +163,13 @@ extension Simulation {
                 && ($0.position.x - a.position.x) * a.facing > 0 && abs($0.position.x - candidate.x) < 41
         }) {
             if a.responding {
+                if f != destination.index,
+                    let velocity = ground.dropVelocity(from: a.position, to: destination)
+                {
+                    a.position.y += 1
+                    a.launch(velocity, continuing: true)
+                    return
+                }
                 if other.responding && other.facing == a.facing { a.action = .idle; return }
                 if other.position.distance(to: next) < 38 {
                     a.responding = false; a.goal = nil; a.action = .wave; a.wait = 1.2

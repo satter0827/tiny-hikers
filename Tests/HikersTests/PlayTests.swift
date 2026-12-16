@@ -196,3 +196,23 @@ private extension Simulation {
     let scene = SceneRenderer(Artwork.background(.cat))
     #expect(scene.bitmap(frame: frame, width: 400, height: 400) != nil)
 }
+
+@Test func sleepingFriendCannotBlockTheCallToThePaw() {
+    for seed in 1...24 {
+        var game = Simulation(sample: .cat, seed: UInt64(seed))
+        let paw = game.paths[1].at(165)
+        var gathered = false
+        for tick in 0..<400 {
+            if [0, 9, 18].contains(tick) { game.call(to: paw) }
+            game.step()
+            let nearby = game.actors.filter {
+                $0.kind.person && $0.floor == 1 && $0.position.distance(to: paw) < 85
+            }
+            if nearby.count >= 2 { gathered = true; break }
+        }
+        #expect(gathered, "seed \(seed)")
+    }
+    let tiers = [path(120), path(210), path(320)]
+    let foot = Ground(index: 2, point: tiers[2].at(125))
+    #expect(tiers.dropVelocity(from: tiers[0].at(91), to: foot) == nil)
+}
