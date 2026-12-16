@@ -2,18 +2,13 @@
 set -eu
 
 action=$1
-set -- -project App/TinyHikers.xcodeproj -scheme TinyHikers -derivedDataPath build/ios
+set -- -project App/TinyHikers.xcodeproj -scheme TinyHikers
+if [ "$action" = simulator ]; then
+  exec ruby "$(dirname "$0")/simulator.rb" "$@"
+fi
+
+set -- "$@" -derivedDataPath build/ios
 case "$action" in
-  simulator)
-    id=${SIMULATOR_ID:-$(xcrun simctl list devices available -j | ruby -rjson -e '
-      runtimes = JSON.parse(STDIN.read).fetch("devices").select { |key, _| key.include?(".iOS-") }
-      phones = runtimes.sort_by { |id, _| id.scan(/\d+/).map(&:to_i) }.reverse.flat_map(&:last)
-      phone = phones.find { |device| device["name"].start_with?("iPhone") }
-      abort "Install an iOS Simulator runtime in Xcode" unless phone
-      puts phone.fetch("udid")
-    ')}
-    xcodebuild "$@" -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO test
-    ;;
   release)
     xcodebuild "$@" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
     app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app
