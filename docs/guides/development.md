@@ -62,6 +62,9 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 複数のシミュレータが起動中なら `SIMULATOR_ID=識別子` を指定します。UI検査は `-volatile-world` で見本だけを使い、履歴も分けます。取得するときは `UITEST=1` を付けます。
 実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
 
+`make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
+`make diagnose-test` は最新のテスト結果と、取得できた場合はその検査の直近50件をまとめます。
+
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
 3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの整数値です。見本の `seed` は64ビット整数のまま扱います。
