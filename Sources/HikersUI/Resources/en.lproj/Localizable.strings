@@ -12,6 +12,8 @@
 "photo.move" = "Your hikers will move to the new photo. The old paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.moveHome" = "The hikers from your own photo will move to the new one. Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
 "photo.empty" = "Your previous paths, toys and replay will be cleared. Your original photo will stay intact.";
+"recovery.replace" = "Replace the saved game that couldn’t be opened?";
+"recovery.start" = "Play on New Photo";
 "recovery.clear" = "Delete Saved Game";
 "recovery.confirm" = "Delete the saved game that couldn’t be opened?";
 "recovery.details" = "You won’t be able to return to this playground. Your original photo and saved photos and videos will stay intact.";
@@ -130,6 +132,7 @@
 "diagnostics.retention" = "To help troubleshoot issues, this device keeps records of this and the previous session for up to 7 days.";
 "diagnostics.contents" = "These records include the app and OS versions, device type, times, actions and results. Photos and file names are excluded.";
 "diagnostics.warning" = "Sharing sends the records below to the recipient you choose. Please keep them private.";
+"diagnostics.loading" = "Preparing diagnostics…";
 "diagnostics.preview" = "Records to share (JSON)";
 "diagnostics.deleted" = "Diagnostic history deleted from this device.";
 "diagnostics.report" = "Photokotoko diagnostics";

@@ -19,7 +19,11 @@ import XCTest
         let app = launch()
         tap("menu", in: app)
         tap("diagnostics", in: app)
-        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
+        let share = app.buttons["shareDiagnostics"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertEqual(share.label, "診断情報を共有")
+        XCTAssertTrue(app.staticTexts["共有する内容（JSON）"].exists)
+        XCTAssertFalse(app.staticTexts["診断情報を準備しています…"].exists)
         tap("deleteDiagnostics", in: app)
         tap("削除する", in: app)
         XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
@@ -149,6 +153,8 @@ import XCTest
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("photos", in: app)
+        let replacement = "おためしを始める前のこびとが新しい写真に引っ越します。自分の写真にあった道、遊び道具、リプレイは消えます。元の写真は残ります。"
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 8))
         tap("cancel-photo", in: app)
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)

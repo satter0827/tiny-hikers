@@ -12,6 +12,8 @@
 "photo.move" = "小小登山客會搬到新照片裡。原來的小路、玩具和重播都會清除。原始照片會保留。";
 "photo.moveHome" = "自己照片裡的小小登山客會搬到新照片裡。原來的小路、玩具和重播都會清除。原始照片會保留。";
 "photo.empty" = "自己照片裡的小路、玩具和重播都會清除。原始照片會保留。";
+"recovery.replace" = "要用新照片取代無法讀取的遊戲存檔嗎？";
+"recovery.start" = "用新照片玩";
 "recovery.clear" = "刪除遊戲存檔";
 "recovery.confirm" = "要刪除無法讀取的遊戲存檔嗎？";
 "recovery.details" = "刪除後就無法回到這個遊樂場。原始照片和已儲存的照片、影片都會保留。";
@@ -130,6 +132,7 @@
 "diagnostics.retention" = "為了協助排查問題，此裝置會保留本次與上次使用的記錄，最長 7 天。";
 "diagnostics.contents" = "記錄包含 App 和作業系統版本、裝置類型、時間、操作與處理結果，不含照片或檔名。";
 "diagnostics.warning" = "分享時，您選擇的對象會收到下方記錄。請勿公開張貼。";
+"diagnostics.loading" = "正在準備診斷資訊…";
 "diagnostics.preview" = "要分享的內容（JSON）";
 "diagnostics.deleted" = "已刪除此裝置上的診斷記錄。";
 "diagnostics.report" = "Photokotoko 診斷資訊";

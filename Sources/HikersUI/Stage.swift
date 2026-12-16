@@ -221,13 +221,15 @@ struct Stage: View {
                         Button(riding ? playText("action.release", name) : action) {
                             studio.tap(actor.id)
                         }
-                        if actor.kind.person && !studio.onFrame {
-                            Button(playText("action.balloon", name)) {
-                                studio.place(.balloon, at: actor.center)
-                            }
-                            Button(playText("action.rope", name)) { studio.place(.rope, at: actor.center) }
-                        }
                         if !studio.onFrame {
+                            if studio.game.canGive(.balloon, to: actor) {
+                                Button(playText("action.balloon", name)) {
+                                    studio.give(.balloon, to: actor.id)
+                                }
+                            }
+                            if studio.game.canGive(.rope, to: actor) {
+                                Button(playText("action.rope", name)) { studio.give(.rope, to: actor.id) }
+                            }
                             Button(playText("action.store", name)) { studio.putAway(actor.id) }
                         }
                     }

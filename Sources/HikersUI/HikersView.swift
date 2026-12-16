@@ -181,22 +181,29 @@ public struct HikersView: View {
             Button(playText("close"), role: .cancel) {}
         }
         .alert(
-            playText("photo.confirm"),
+            playText(studio.replacement == .unreadableSave ? "recovery.replace" : "photo.confirm"),
             isPresented: Binding(
                 get: { studio.awaitingReplacement },
                 set: { if !$0 { studio.resolveReplacement(accept: false) } }
             )
         ) {
-            Button(playText("photo.change"), role: .destructive) {
+            Button(
+                playText(studio.replacement == .unreadableSave ? "recovery.start" : "photo.change"),
+                role: .destructive
+            ) {
                 studio.resolveReplacement(accept: true)
             }.accessibilityIdentifier("confirm-photo")
             Button(playText("cancel"), role: .cancel) {
                 studio.resolveReplacement(accept: false)
             }.accessibilityIdentifier("cancel-photo")
         } message: {
-            Text(
-                playText(
-                    !studio.movingPeople ? "photo.empty" : studio.sampling ? "photo.moveHome" : "photo.move"))
+            if studio.replacement == .unreadableSave {
+                Text(playText("recovery.details"))
+            } else if !studio.movingPeople {
+                Text(playText("photo.empty"))
+            } else {
+                Text(playText(studio.sampling ? "photo.moveHome" : "photo.move"))
+            }
         }
         .confirmationDialog(
             playText(studio.onFrame ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
@@ -974,7 +981,7 @@ private struct DiagnosticPanel: View {
                     } else if deleted {
                         Text(playText("diagnostics.deleted")).accessibilityIdentifier("diagnosticsDeleted")
                     } else {
-                        ProgressView()
+                        ProgressView(playText("diagnostics.loading"))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
