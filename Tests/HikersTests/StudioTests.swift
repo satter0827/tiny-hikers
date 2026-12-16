@@ -75,6 +75,7 @@ import Testing
 
 @MainActor @Test func captureFreezesARealMoment() throws {
     let studio = Studio()
+    studio.choose(.flan)
     studio.advance(now: 0)
     for i in 1...121 { studio.advance(now: Double(i) / 60) }
     let actual = studio.game.tick
@@ -100,12 +101,15 @@ import Testing
     let photo = Artwork.background(.dogs)
     studio.importPhoto(photo, original: nil, paths: [])
     studio.commit()
-    #expect(studio.size == studio.game.size)
+    #expect(studio.size == Terrain.size(aspect: Double(photo.width) / Double(photo.height)))
+    #expect(studio.size != studio.game.size)
     #expect(studio.world.state.id == before)
     studio.draft?.stroke = [CGPoint(x: 120, y: 300)]
     studio.draft?.finish()
     #expect(studio.draft?.invalid == true)
     studio.draft = nil
+    #expect(studio.onFrame && studio.size == studio.game.size)
+    studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
     studio.place(.yellow)
     let team = studio.game.actors.filter(\.kind.person)
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
@@ -198,4 +202,105 @@ import Testing
     #expect(studio.game.actors == before)
     studio.importPhoto(image, original: nil, paths: Backdrop.dogs.paths)
     #expect(!studio.frozen)
+}
+
+@MainActor @Test func openingSupportsPlayWithoutAPhoto() throws {
+    let studio = Studio()
+    #expect(studio.onFrame)
+    #expect(studio.image == nil)
+    #expect(studio.game.actors.map(\.kind) == [.red, .yellow, .green])
+    let field = Field.opening(in: CGSize(width: 390, height: 844), insets: .init())
+    let edge = try #require(studio.game.paths.first)
+    #expect(field.point(field.printRect.origin).distance(to: edge.at(edge.left)) < 0.01)
+    #expect(abs(field.printRect.width / field.scale - edge.width) < 0.01)
+    let yellow = studio.game.actors[1]
+    #expect(studio.game.actors.last?.action == .sleep)
+    studio.game.grab(yellow.id)
+    studio.game.drag(to: CGPoint(x: 155, y: 225))
+    #expect(studio.game.actors.filter { $0.action == .dangling }.count == 1)
+    studio.game.release(velocity: CGPoint(x: 60, y: 200))
+    for i in 0...240 { studio.advance(now: Double(i) / 60) }
+    #expect(studio.game.actors.allSatisfy { $0.position.y <= edge.points[0].y })
+    studio.place(.tent); studio.putAway(yellow.id); studio.edit(); studio.capture()
+    #expect(studio.draft == nil && !studio.reviewing)
+    #expect(studio.game.actors.count == 3)
+    let team = studio.game.actors
+    studio.choose(.dogs); studio.goBack()
+    #expect(studio.onFrame && studio.game.actors == team)
+    studio.choose(.dogs)
+    #expect(studio.game.population == 4)
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+    #expect(!studio.sampling && !studio.onFrame)
+    #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
+    studio.capture()
+    #expect(studio.clip.count == 1)
+}
+
+@MainActor @Test func samplesNeverReplaceThePersonalSession() throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = WorldStore(directory: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let studio = Studio(store: store)
+    try studio.checkpoint()
+    studio.choose(.cat); try studio.checkpoint()
+    #expect(Studio(store: store).onFrame)
+    let original = directory.appending(path: "original.jpg")
+    studio.importPhoto(Artwork.background(.flan), original: original, paths: Backdrop.flan.paths)
+    try Data([7]).write(to: original)
+    studio.place(.red); studio.place(.yellow); studio.place(.tent)
+    studio.advance(now: 0); studio.advance(now: 0.1)
+    studio.paused = true
+    studio.camera = Camera(full: true)
+    let mine = studio.world
+    let team = studio.game.actors.filter(\.kind.person)
+    studio.choose(.dogs); studio.choose(.cat)
+    #expect(studio.original == original)
+    studio.putAway(studio.game.actors.last!.id)
+    studio.place(.ball); try studio.checkpoint()
+    let restored = Studio(store: store)
+    #expect(restored.world.state.id == mine.state.id)
+    #expect(restored.game.actors == mine.state.game.actors)
+    studio.goBack()
+    #expect(studio.paused && studio.camera.full)
+    #expect(studio.game.actors == mine.state.game.actors)
+    studio.capture()
+    #expect(studio.clip.count > 1)
+    studio.resume()
+    studio.choose(.cat); studio.choose(.dogs)
+    let sample = studio.world.state.id
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: [])
+    #expect(studio.world.state.id == sample)
+    studio.draft = nil
+    #expect(try store.read().state.id == mine.state.id)
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    #expect(studio.game.actors.map(\.id) == team.map(\.id))
+    #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
+    #expect(try store.read().state.id == studio.world.state.id)
+    for actor in studio.game.actors { studio.putAway(actor.id) }
+    studio.choose(.dogs)
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: [])
+    studio.draft?.paths = Backdrop.flan.paths
+    studio.commit()
+    #expect(studio.game.population == 0)
+    try studio.reset()
+    #expect(studio.onFrame && Studio(store: store).onFrame)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["original.jpg"])
+}
+
+@MainActor @Test func unreadableSaveIsNotOverwrittenByOpeningOrSampling() throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = WorldStore(directory: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let manifest = directory.appending(path: "world.json")
+    let invalid = Data([0, 1, 2])
+    try invalid.write(to: manifest)
+    let studio = Studio(store: store)
+    #expect(studio.onFrame)
+    studio.choose(.flan); try studio.checkpoint()
+    #expect(try Data(contentsOf: manifest) == invalid)
+    let blocked = Studio(store: WorldStore(directory: manifest))
+    blocked.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
+    #expect(blocked.onFrame && blocked.feedback == Studio.saveError)
+    #expect(try Data(contentsOf: manifest) == invalid)
 }

@@ -41,6 +41,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
 
 @MainActor @Test func tapInZoomedViewDropsOnTheVisibleLevel() throws {
     let studio = Studio()
+    studio.choose(.cat)
     studio.game = Simulation(paths: [shelf(125), shelf(335)], aspect: 1, seed: 42)
     let crop = CGRect(x: 64, y: 202, width: 206, height: 175)
     studio.place(.tent, viewport: crop)
@@ -142,6 +143,7 @@ func toolsExposeLowerPlatformsAndPreserveManualZoom(sample: Backdrop) {
 
 @MainActor @Test func tappingRopeIconAtAShallowRidgeDoesNotRequireAnAnchorAboveTheHiker() {
     let studio = Studio()
+    studio.choose(.cat)
     var game = Simulation(paths: [shelf(80)], aspect: 1, seed: 31)
     game.add(.green, at: CGPoint(x: 116, y: 80))
     studio.game = game

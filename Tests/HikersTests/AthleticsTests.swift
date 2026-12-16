@@ -244,6 +244,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
 
 @MainActor @Test func dragBoundsAndVisibleDropPosition() {
     let studio = Studio()
+    studio.choose(.cat)
     let f = Field(
         rect: CGRect(x: 0, y: -100, width: 400, height: 800), size: CGSize(width: 400, height: 800),
         bin: CGRect(x: 100, y: 420, width: 154, height: 52),
@@ -320,7 +321,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = WorldStore(directory: dir)
-    try store.write(World(image: photo, original: nil, game: g, sound: false))
+    try store.write(World(image: photo, original: nil, game: g))
     var resumed = try store.read().state.game
     g.advance(300); resumed.advance(300)
     #expect(g.actors == resumed.actors && resumed.actors.last!.visible)
@@ -378,6 +379,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
 
 @MainActor @Test func unsuitableRopeShowsTheAnchorsAndKeepsTheOldRope() throws {
     let studio = Studio()
+    studio.choose(.cat)
     let red = try #require(studio.game.actors.first { $0.kind == .red })
     studio.place(.rope, at: red.center)
     #expect(studio.ropeHint != nil && studio.feedback == nil)

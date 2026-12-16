@@ -198,7 +198,7 @@ func movieRoundTrip(sound: Bool) async throws {
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = WorldStore(directory: dir)
     var world = World(
-        image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs), sound: true)
+        image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs))
     try store.write(world)
     let file = store.file(world.state.id)
     let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -207,13 +207,16 @@ func movieRoundTrip(sound: Bool) async throws {
     world.state.game.drag(to: CGPoint(x: 180, y: 185))
     try store.write(world)
     let loaded = try store.read()
-    #expect(loaded.state.sound)
+    #expect(loaded.state.id == world.state.id)
     #expect(loaded.state.game.tick == 1)
     #expect(loaded.state.game.grabbed == nil)
     #expect(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == date)
     try store.write(World(sample: .cat))
+    try store.write(World())
+    #expect(FileManager.default.fileExists(atPath: file.path))
+    #expect(try store.read().state.id == world.state.id)
+    try store.write(World(image: Artwork.background(.flan), original: nil, game: Simulation(sample: .flan)))
     #expect(!FileManager.default.fileExists(atPath: file.path))
-    #expect(try store.read().state.sample == .cat)
     try Data([0]).write(to: store.manifest)
     #expect(throws: (any Error).self) { try store.read() }
 }
@@ -233,7 +236,7 @@ func movieRoundTrip(sound: Bool) async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = WorldStore(directory: dir)
-    try store.write(World(sample: .flan))
+    try store.write(World(image: Artwork.background(.flan), original: nil, game: Simulation(sample: .flan)))
     let data = try Data(contentsOf: store.manifest)
     let original = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     for fault in ["duplicate", "drag", "serial", "tick"] {

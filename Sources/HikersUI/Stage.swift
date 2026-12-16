@@ -17,6 +17,82 @@ struct Field {
     let camera: Camera
     var scale: Double { rect.width / size.width }
     func point(_ p: CGPoint) -> CGPoint { Camera.map(p, in: rect, to: size) }
+
+    static func opening(in area: CGSize, insets: EdgeInsets) -> Field {
+        let top = max(10, insets.top) + 44
+        let height = max(1, area.height - top - insets.bottom)
+        let width = max(1, area.width - insets.leading - insets.trailing)
+        let side = min(560, height, width)
+        let rect = CGRect(
+            x: insets.leading + (width - side) / 2, y: top + (height - side) / 2,
+            width: side, height: side)
+        return Field(
+            rect: rect, size: CGSize(width: Terrain.baseSide, height: Terrain.baseSide),
+            bin: .null, visible: rect, camera: Camera(full: true))
+    }
+
+    var printRect: CGRect {
+        Simulation.printBounds.applying(CGAffineTransform(scaleX: scale, y: scale))
+            .offsetBy(dx: rect.minX, dy: rect.minY)
+    }
+}
+
+struct NightSky: View {
+    var body: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0.035, green: 0.075, blue: 0.18),
+                Color(red: 0.08, green: 0.17, blue: 0.33), Color(red: 0.04, green: 0.09, blue: 0.21),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+        .overlay {
+            Canvas { canvas, size in
+                let stars: [(Double, Double)] = [
+                    (0.12, 0.19), (0.26, 0.28), (0.59, 0.16),
+                    (0.86, 0.29), (0.06, 0.55), (0.94, 0.6), (0.2, 0.8),
+                    (0.42, 0.9), (0.82, 0.78), (0.75, 0.87),
+                ]
+                for (i, point) in stars.enumerated() {
+                    let x = (size.width * point.0).rounded(), y = (size.height * point.1).rounded()
+                    if i % 3 == 0 {
+                        let light = GraphicsContext.Shading.color(Color(red: 1, green: 0.84, blue: 0.43))
+                        canvas.fill(Path(CGRect(x: x - 4, y: y - 1, width: 8, height: 2)), with: light)
+                        canvas.fill(Path(CGRect(x: x - 1, y: y - 5, width: 2, height: 10)), with: light)
+                    } else {
+                        canvas.fill(
+                            Path(CGRect(x: x, y: y, width: 3, height: 3)), with: .color(.white.opacity(0.45)))
+                    }
+                }
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct EmptyPrint: View {
+    let rect: CGRect
+    let selectPhoto: () -> Void
+    var body: some View {
+        let border = rect.width * 0.038
+        Button(action: selectPhoto) {
+            VStack(spacing: 12) {
+                Image(decorative: Artwork.icons[0], scale: 1)
+                    .resizable().interpolation(.none).scaledToFit()
+                    .frame(height: rect.height * 0.29)
+                Text("写真を選ぶ").font(.title3.bold()).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 0.12, green: 0.25, blue: 0.42))
+            .padding(border).padding(.bottom, border * 1.6)
+            .background(Color(red: 1, green: 0.985, blue: 0.94))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .shadow(color: .black.opacity(0.24), radius: 0, y: 6)
+        }
+        .accessibilityIdentifier("photos")
+        .frame(width: rect.width, height: rect.height)
+        .position(x: rect.midX, y: rect.midY)
+    }
 }
 
 struct Stage: View {
@@ -24,20 +100,30 @@ struct Stage: View {
     let field: Field
     @Binding var building: Bool
     @Binding var overBox: Bool
+    let selectPhoto: () -> Void
     @Environment(\.accessibilityReduceMotion) private var quiet
     @ViewState private var selected: Int?
     @ViewState private var start: CGPoint?
     @ViewState private var cameraStart: Camera?
     @ViewState private var motion = TouchTrace()
     @ViewState private var dragStarted = false
+    @ViewState private var moved = false
 
     var body: some View {
         let frame = studio.frame
-        let photo = Image(decorative: studio.draft?.image ?? studio.world.image, scale: 1)
         ZStack(alignment: .topLeading) {
             Color.clear
-            photo.resizable().frame(width: field.rect.width, height: field.rect.height)
-                .position(x: field.rect.midX, y: field.rect.midY)
+            ZStack {
+                if let image = studio.image {
+                    Image(decorative: image, scale: 1).resizable()
+                        .frame(width: field.rect.width, height: field.rect.height)
+                        .position(x: field.rect.midX, y: field.rect.midY)
+                        .transition(.scale(scale: 0.54).combined(with: .opacity))
+                } else {
+                    EmptyPrint(rect: field.printRect, selectPhoto: selectPhoto)
+                }
+            }
+            .animation(quiet ? nil : .easeOut(duration: 0.24), value: studio.onFrame)
             Canvas { context, _ in
                 context.translateBy(x: field.rect.minX, y: field.rect.minY)
                 context.scaleBy(x: field.scale, y: field.scale)
@@ -119,9 +205,12 @@ struct Stage: View {
                 }
         } else {
             let people = studio.game.population
-            surface.accessibilityLabel("写真の遊び場")
+            surface.accessibilityLabel(studio.onFrame ? "写真のふち" : "写真の遊び場")
                 .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
                 .accessibilityActions {
+                    if studio.onFrame {
+                        Button("こびとを呼ぶ") { studio.game.call(to: Simulation.printBounds.origin) }
+                    }
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
                         let trim = actor.personality.stitched ? "刺しゅうと" : ""
                         let name =
@@ -132,11 +221,11 @@ struct Stage: View {
                             actor.support != nil
                             || studio.game.actors.contains(where: { $0.tether == actor.id })
                         Button(riding ? "\(name)が手を離す" : "\(name)をタップ") { studio.game.tap(actor.id) }
-                        if actor.kind.person {
+                        if actor.kind.person && !studio.onFrame {
                             Button("\(name)に風船を渡す") { studio.place(.balloon, at: actor.center) }
                             Button("\(name)にロープを渡す") { studio.place(.rope, at: actor.center) }
                         }
-                        Button("\(name)をしまう") { studio.putAway(actor.id) }
+                        if !studio.onFrame { Button("\(name)をしまう") { studio.putAway(actor.id) } }
                     }
                 }
         }
@@ -198,7 +287,7 @@ struct Stage: View {
     }
 
     private func zoom(_ scale: Double, _ delta: CGSize) {
-        guard studio.draft == nil else { return }
+        guard !studio.onFrame, studio.draft == nil else { return }
         if cameraStart == nil { cancel(); cameraStart = field.camera }
         guard let original = cameraStart else { return }
         studio.camera = Camera(
@@ -217,22 +306,23 @@ struct Stage: View {
         }
         if building || cameraStart != nil { return }
         if start == nil {
-            guard field.rect.contains(location) else { return }
+            guard studio.onFrame || field.rect.contains(location) else { return }
             start = location
             selected =
                 studio.game.continuingCall(near: p) ? nil : studio.game.hit(at: p, radius: 22 / field.scale)
         }
         guard let start else { return }
         motion.sample(location, at: time)
+        if start.distance(to: location) >= 5 { moved = true }
         if let id = selected {
-            if !dragStarted && start.distance(to: location) >= 5 { studio.game.grab(id); dragStarted = true }
+            if !dragStarted && moved { studio.game.grab(id); dragStarted = true }
             if dragStarted {
                 overBox = field.bin.contains(location)
                 studio.game.drag(
                     to: p.offset(0, -10 / field.scale),
                     feeling: motion.feeling, paused: studio.paused)
             }
-        } else {
+        } else if !studio.onFrame {
             studio.game.touchSpace(at: p, moving: start.distance(to: location) >= 7)
         }
     }
@@ -262,7 +352,13 @@ struct Stage: View {
             motion.sample(location, at: time)
             let tap = !studio.game.pressing && start.distance(to: location) < 7
             studio.game.release(velocity: motion.velocity(scale: field.scale))
-            if tap { studio.game.call(to: p) }
+            if tap && !moved {
+                if studio.onFrame && field.printRect.contains(start) {
+                    if field.printRect.contains(location) { selectPhoto() }
+                } else {
+                    studio.game.call(to: p)
+                }
+            }
         }
     }
     private func cancel() {
@@ -271,7 +367,7 @@ struct Stage: View {
     }
     private func clear() {
         motion = TouchTrace()
-        cameraStart = nil; start = nil; selected = nil; dragStarted = false; overBox = false
+        cameraStart = nil; start = nil; selected = nil; dragStarted = false; moved = false; overBox = false
     }
 }
 

@@ -166,7 +166,8 @@ private extension Simulation {
     #expect(g.actors[0].personality.warmth < trained.warmth)
     g.cancelTouch()
     #expect(g.actors[0].personality == trained)
-    let saved = try #require(g.remove(1))
+    let removed = g.remove(1)
+    let saved = try #require(removed)
     g.add(.red, at: point)
     let restored = g.restore(saved)
     #expect(restored && g.actors.last?.personality == trained)
@@ -178,8 +179,7 @@ private extension Simulation {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = WorldStore(directory: dir)
-    var world = World(sample: .cat)
-    world.state.game = g
+    let world = World(image: Artwork.background(.cat), original: nil, game: g)
     try store.write(world)
     let copy = try store.read()
     var moved = Simulation(paths: [path(290)], aspect: 1, seed: 1)
