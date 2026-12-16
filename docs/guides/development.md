@@ -63,7 +63,8 @@ git diff --cached
 
 ## 期待結果
 
-同梱の写真とドット絵はSwiftPMのリソースです。Mac版は `build/Tiny Hikers.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
+同梱の写真とドット絵はSwiftPMのリソースです。Mac版は `build/フォトコトコ.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
+アイコンの原本は [Photokotoko.png](../../App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png) です。iPhone版はXcodeで取り込み、Mac版はビルド時に同じ画像からICNSを生成します。
 取得直後は `git status --short` に変更が表示されません。文書検査は `Documentation checks passed.`、検査スクリプトのテストは `Requirement checks passed.` と表示され、終了コードは `0` になります。
 
 検査は必須文書、見出し、Markdownの相対リンク、要件IDと参照先の対応、開発記録の日付と一覧への登録、YAMLの構文、空白や改行を確認します。

@@ -29,7 +29,7 @@ mac:
 	sh scripts/build-mac.sh
 
 run: mac
-	open 'build/Tiny Hikers.app'
+	open 'build/フォトコトコ.app'
 
 simulator release device:
 	sh scripts/ios.sh $@

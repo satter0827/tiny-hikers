@@ -22,7 +22,8 @@ import XCTest
         app.launchArguments.append("-volatile-world")
         app.launch()
         XCTAssertTrue(app.buttons["photos"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["ちいさな登山隊"].exists)
+        XCTAssertFalse(app.staticTexts["フォトコトコ"].exists)
+        XCTAssertFalse(app.staticTexts["フォトコトコ - 写真を歩くこびと"].exists)
         for key in ["photos", "team", "tools", "capture", "sound", "menu"] {
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.height, 44, key)
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.width, 44, key)

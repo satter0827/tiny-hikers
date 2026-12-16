@@ -4,18 +4,28 @@ set -eu
 configuration=${CONFIGURATION:-release}
 swift build -c "$configuration" --product TinyHikersPreview
 bin=$(swift build -c "$configuration" --show-bin-path)
-app="build/Tiny Hikers.app"
+app="build/フォトコトコ.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/TinyHikersPreview" "$app/Contents/MacOS/TinyHikersPreview"
 mkdir -p "$app/Contents/Resources"
 ditto "$bin/TinyHikers_HikersRendering.bundle" "$app/Contents/Resources/TinyHikers_HikersRendering.bundle"
+icon=App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png
+iconset=build/AppIcon.iconset
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  sips -Z "$size" "$icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -Z "$((size * 2))" "$icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>com.satter0827.TinyHikers.mac</string>
   <key>CFBundleExecutable</key><string>TinyHikersPreview</string>
-  <key>CFBundleName</key><string>ちいさな登山隊</string>
+  <key>CFBundleName</key><string>フォトコトコ</string>
+  <key>CFBundleDisplayName</key><string>フォトコトコ</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>

@@ -36,7 +36,7 @@ import Testing
     for kind in [Output.video, .photo] {
         let item = try Delivery(kind)
         try Data([1]).write(to: item.url)
-        #expect(item.url.pathExtension == kind.suffix)
+        #expect(item.url.lastPathComponent == (kind == .photo ? "フォトコトコ.jpg" : "フォトコトコ.mp4"))
         item.discard()
         #expect(!FileManager.default.fileExists(atPath: item.url.path))
     }
