@@ -23,8 +23,13 @@ struct SeasonalGesture {
         let cycle = elapsed / Self.interval
         let offset = elapsed % Self.interval
         guard offset < Self.duration else { return nil }
-        var a = frame.actors[(cycle + day.seed) % frame.actors.count]
-        guard a.canGreet else { return nil }
+        let count = frame.actors.count
+        let start = (cycle + day.seed) % count
+        guard
+            let index = frame.actors.indices.lazy.map({ (start + $0) % count })
+                .first(where: { frame.actors[$0].canGreet })
+        else { return nil }
+        var a = frame.actors[index]
         let progress = Double(offset) / Double(Self.duration)
         let amount = sin(progress * .pi)
         alpha = min(1, amount * 3)

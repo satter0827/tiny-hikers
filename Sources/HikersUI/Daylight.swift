@@ -14,7 +14,10 @@ struct SkyPlace: Equatable, Sendable {
             guard fields.count == 3, let lat = Double(fields[1]), let lon = Double(fields[2]) else {
                 continue
             }
-            result[String(fields[0])] = SkyPlace(latitude: lat, longitude: lon)
+            let place = SkyPlace(latitude: lat, longitude: lon)
+            for name in fields[0].split(separator: ",") {
+                result[String(name)] = place
+            }
         }
         return result
     }()
@@ -27,8 +30,8 @@ struct SkyPlace: Equatable, Sendable {
 
 struct Sun: Equatable {
     let altitude: Double
-    let hourAngle: Double
-    var rising: Bool { hourAngle < 0 }
+    /// Project the daily arc onto the sky from east (0) to west (1).
+    let westward: Double
     static let horizon = -0.833
     static let twilight = -6.0
 
@@ -47,7 +50,7 @@ struct Sun: Equatable {
         let lat = place.latitude * rad
         let height = sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(angle)
         altitude = asin(max(-1, min(1, height))) / rad
-        hourAngle = atan2(sin(angle), cos(angle)) / rad
+        westward = (sin(angle) + 1) / 2
     }
 }
 
