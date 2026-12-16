@@ -1,3 +1,5 @@
 "CFBundleDisplayName" = "Photokotoko";
 "CFBundleName" = "Photokotoko";
+"NSLocationWhenInUseUsageDescription" = "依照目前位置的日出和日落時間，變換遊樂場的天空顏色。";
+"NSLocationUsageDescription" = "依照目前位置的日出和日落時間，變換遊樂場的天空顏色。";
 "NSPhotoLibraryAddUsageDescription" = "將登山客玩耍的畫面儲存為照片或影片。原始照片不會變更。";

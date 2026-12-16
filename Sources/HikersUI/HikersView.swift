@@ -14,6 +14,9 @@ private let gold = Color(red: 1, green: 0.76, blue: 0.06)
 
 public struct HikersView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.timeZone) private var zone
+    @ViewState private var clock: SkyClock
+    @AppStorage("localSky") private var localSky = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewState private var panelHeight: CGFloat = 0
@@ -59,6 +62,15 @@ public struct HikersView: View {
     public init() {
         _ = ExportFiles.current
         let arguments = ProcessInfo.processInfo.arguments
+        var fixed: Date?
+        #if DEBUG
+            if arguments.contains("-volatile-world"),
+                let iso = ProcessInfo.processInfo.environment["TEST_SKY_DATE"]
+            {
+                fixed = ISO8601DateFormatter().date(from: iso)
+            }
+        #endif
+        _clock = State(initialValue: SkyClock(fixed: fixed))
         var store: WorldStore? = .local
         if arguments.contains("-volatile-world") { store = nil }
         #if DEBUG
@@ -70,6 +82,8 @@ public struct HikersView: View {
         #endif
         _studio = State(initialValue: Studio(store: store, diagnostics: Self.diagnostics))
         if store?.directory != WorldStore.local.directory {
+            _localSky = AppStorage(
+                wrappedValue: false, "localSky", store: UserDefaults(suiteName: "PlaygroundTests"))
             _audible = AppStorage(
                 wrappedValue: false, "sound", store: UserDefaults(suiteName: "PlaygroundTests"))
         }
@@ -84,7 +98,14 @@ public struct HikersView: View {
         .background(ink.ignoresSafeArea()).preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
-        .onReceive(ticker) { _ in
+        .onAppear { clock.activate(local: localSky, zone: zone) }
+        .onDisappear { clock.stop() }
+        .onChange(of: zone) {
+            if phase == .active { clock.activate(local: localSky, zone: zone) }
+        }
+        .onChange(of: localSky) { clock.activate(local: localSky, zone: zone, userInitiated: true) }
+        .onReceive(ticker) { date in
+            if phase == .active { clock.tick(date) }
             guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
                 !choosingShare, message == nil
             else {
@@ -98,6 +119,8 @@ public struct HikersView: View {
             }
         }
         .onChange(of: phase) { _, new in
+            if new == .active { clock.activate(local: localSky, zone: zone) }
+            if new == .background { clock.stop() }
             studio.interrupt()
             if new != .active { checkpoint(.phase); sound.stop() }
             Trace(Self.diagnostics).record(
@@ -240,15 +263,12 @@ public struct HikersView: View {
             ? Field.opening(in: area, insets: insets)
             : Field(rect: rect, size: studio.size, bin: bin, visible: visible, camera: camera)
         return ZStack {
-            if studio.onFrame {
-                NightSky()
-            } else if let image = studio.image, rect.width + 1 < area.width || rect.height + 1 < area.height {
-                Image(decorative: image, scale: 1)
-                    .resizable().scaledToFill().frame(width: area.width, height: area.height).blur(radius: 34)
-                    .opacity(0.38).clipped()
+            if !inspect {
+                backdrop(field, area: area, insets: insets)
             }
             Stage(
-                studio: studio, field: field, building: $building, overBox: $overBox, selectPhoto: selectPhoto
+                studio: studio, field: field, day: clock.sky.almanac, building: $building, overBox: $overBox,
+                selectPhoto: selectPhoto
             )
             VStack(spacing: 0) {
                 if !inspect {
@@ -402,9 +422,41 @@ public struct HikersView: View {
         }
     }
 
+    @ViewBuilder private func backdrop(_ field: Field, area: CGSize, insets: EdgeInsets) -> some View {
+        let opening = studio.onFrame
+        let bounds = CGRect(origin: .zero, size: area)
+        if opening || !field.rect.contains(bounds) {
+            let top = max(10, insets.top) + 44
+            let room = CGRect(
+                x: insets.leading, y: top, width: max(0, area.width - insets.leading - insets.trailing),
+                height: max(0, (opening ? area.height - insets.bottom : field.bottom) - top))
+            let controls = tray != nil || building || studio.deleted != nil || studio.game.grabbed != nil
+            let safe = opening ? room : controls ? .zero : room.intersection(field.visible)
+            let layout = SkyLayout(
+                size: area, safe: safe, photo: opening ? field.printRect : field.rect, opening: opening,
+                grounded: clock.sky.almanac.motif.grounded)
+            let animate = opening && !reduceMotion
+            let time = animate ? Landscape.time(at: studio.game.tick) : 0
+            let touch =
+                animate
+                ? studio.game.ripple.map { wave in
+                    Landscape.Touch(
+                        point: CGPoint(
+                            x: field.rect.minX + wave.point.x * field.scale,
+                            y: field.rect.minY + wave.point.y * field.scale), age: wave.age)
+                } : nil
+            SkyBackground(
+                landscape: Landscape(
+                    sky: clock.sky, layout: layout, time: time, touch: touch, quiet: reduceMotion)
+            )
+            .equatable()
+        }
+    }
+
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let height: Double = studio.onFrame ? (canReset ? 352 : 296) : 616
+        let menuHeight: Double = studio.onFrame ? (canReset ? 352 : 296) : 616
+        let height = menuHeight + (clock.unavailable ? 120 : 56)
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
@@ -466,6 +518,26 @@ public struct HikersView: View {
                                     maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
+                    }
+                    Divider()
+                    Button {
+                        localSky.toggle()
+                    } label: {
+                        HStack {
+                            Label(playText("sky.local"), systemImage: "sun.max")
+                            Spacer()
+                            Image(systemName: localSky ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(localSky ? gold : cream)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(localSky ? .isSelected : [])
+                    .accessibilityIdentifier("local-sky")
+                    if localSky && clock.unavailable {
+                        Text(playText("sky.fallback")).font(.footnote)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if canReset {
                         option(

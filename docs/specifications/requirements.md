@@ -26,6 +26,7 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人�
 | FR-007 | 再起動後に前回の写真と配置から再開できる | [実装済み](../engineering-log/2026-12-16-touch.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
 | FR-008 | 投げたり足場を外したりして隊員を落とし、救助や帰還を楽しめる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
 | FR-009 | 道具を組み替えて、高低差を生かしたコースを作れる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
+| FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |
 | NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-003 | 写真や個人情報を含めずに操作から不具合まで追跡し、本人の意思で履歴を共有できる | [実装済み](../engineering-log/2026-12-16-diagnostics.md) | [診断履歴](architecture.md#診断履歴) | [原因の追跡](verification.md#原因の追跡) |

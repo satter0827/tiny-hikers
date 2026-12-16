@@ -44,35 +44,14 @@ struct Field {
     }
 }
 
-struct NightSky: View {
+struct SkyBackground: View, Equatable {
+    let landscape: Landscape
     var body: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.035, green: 0.075, blue: 0.18),
-                Color(red: 0.08, green: 0.17, blue: 0.33), Color(red: 0.04, green: 0.09, blue: 0.21),
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .overlay {
-            Canvas { canvas, size in
-                let stars: [(Double, Double)] = [
-                    (0.12, 0.19), (0.26, 0.28), (0.59, 0.16),
-                    (0.86, 0.29), (0.06, 0.55), (0.94, 0.6), (0.2, 0.8),
-                    (0.42, 0.9), (0.82, 0.78), (0.75, 0.87),
-                ]
-                for (i, point) in stars.enumerated() {
-                    let x = (size.width * point.0).rounded(), y = (size.height * point.1).rounded()
-                    if i % 3 == 0 {
-                        let light = GraphicsContext.Shading.color(Color(red: 1, green: 0.84, blue: 0.43))
-                        canvas.fill(Path(CGRect(x: x - 4, y: y - 1, width: 8, height: 2)), with: light)
-                        canvas.fill(Path(CGRect(x: x - 1, y: y - 5, width: 2, height: 10)), with: light)
-                    } else {
-                        canvas.fill(
-                            Path(CGRect(x: x, y: y, width: 3, height: 3)), with: .color(.white.opacity(0.45)))
-                    }
-                }
-            }
-        }.allowsHitTesting(false).accessibilityHidden(true)
+        Canvas { canvas, _ in
+            canvas.withCGContext { landscape.draw(in: $0) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -106,6 +85,7 @@ private struct EmptyPrint: View {
 struct Stage: View {
     let studio: Studio
     let field: Field
+    let day: Almanac
     @Binding var building: Bool
     @Binding var overBox: Bool
     let selectPhoto: () -> Void
@@ -119,6 +99,9 @@ struct Stage: View {
 
     var body: some View {
         let frame = studio.frame
+        let greeting =
+            studio.onFrame && studio.game.grabbed == nil && studio.game.ripple == nil && start == nil
+            ? SeasonalGesture(frame: frame, day: day, quiet: quiet) : nil
         ZStack(alignment: .topLeading) {
             Color.clear
             ZStack {
@@ -140,7 +123,13 @@ struct Stage: View {
                     for path in draft.paths { trace(path.points, &context, draft.erase ? .orange : .mint) }
                     trace(draft.stroke, &context, .yellow)
                 } else {
-                    context.withCGContext { SceneRenderer.sprites(frame, in: $0, reduceMotion: quiet) }
+                    context.withCGContext { cg in
+                        let display = greeting.map { frame.showing($0.actor) } ?? frame
+                        SceneRenderer.sprites(display, in: cg, reduceMotion: quiet)
+                        if let greeting, let item = greeting.item {
+                            cg.stamp(item, at: greeting.point, size: greeting.itemSize, alpha: greeting.alpha)
+                        }
+                    }
                     if studio.ropeHint != nil && !studio.reviewing {
                         for r in studio.game.floors { trace(r.points, &context, .mint) }
                     }

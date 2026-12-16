@@ -1,3 +1,5 @@
 "CFBundleDisplayName" = "フォトコトコ";
 "CFBundleName" = "フォトコトコ";
+"NSLocationWhenInUseUsageDescription" = "今いる場所の日の出と日の入りに合わせて、遊び場の空の色を変えます。";
+"NSLocationUsageDescription" = "今いる場所の日の出と日の入りに合わせて、遊び場の空の色を変えます。";
 "NSPhotoLibraryAddUsageDescription" = "こびとと遊んだ場面を写真や動画として保存します。元の写真は変わりません。";

@@ -40,6 +40,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+/usr/libexec/PlistBuddy -c "Merge App/Location.plist" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 sh scripts/check-localizations.sh "$app/Contents/Resources"
 codesign --force --sign - "$app"
