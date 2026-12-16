@@ -47,6 +47,32 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
     return Double(total) / Double(x.count)
 }
 
+@Test func unavailableVisionRequiresAContinuousRidge() throws {
+    for mountain in Mountain.allCases {
+        let image = ExpeditionRenderer(mountain).background
+        let ridge = try #require(Photo.contrastRidge(image))
+        let trail = try #require(ridge.route(for: 1, aspect: Double(image.width) / Double(image.height)))
+        let onRidge = trail.points.filter {
+            abs($0.y * 900 - mountain.route.height($0.x * 1000)) < 25
+        }
+        #expect(Double(onRidge.count) >= 0.90 * Double(trail.points.count))
+    }
+    let blank = try #require(
+        CGContext(
+            data: nil, width: 240, height: 160, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    blank.setFillColor(CGColor(gray: 0.5, alpha: 1))
+    blank.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
+    let image = try #require(blank.makeImage())
+    #expect(Photo.contrastRidge(image) == nil)
+    blank.setFillColor(CGColor(gray: 0, alpha: 1))
+    for start in stride(from: 0, to: 240, by: 40) {
+        blank.fill(CGRect(x: start, y: 0, width: 22, height: 80))
+    }
+    let fragments = try #require(blank.makeImage())
+    #expect(Photo.contrastRidge(fragments) == nil)
+}
+
 @Test func decodeAndProtectOriginal() async throws {
     let dir = try folder()
     defer { try? FileManager.default.removeItem(at: dir) }

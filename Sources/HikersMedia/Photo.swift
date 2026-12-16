@@ -48,7 +48,7 @@ public struct Photo: Sendable {
     private static func detect(_ image: CGImage) -> Subjects? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do { try handler.perform([request]) } catch { return nil }
+        do { try handler.perform([request]) } catch { return contrastRidge(image) }
         guard let mask = request.results?.first?.instanceMask,
             CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8,
             CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess
@@ -63,6 +63,55 @@ public struct Photo: Sendable {
             let pointer = base.advanced(by: row * stride).assumingMemoryBound(to: UInt8.self)
             labels.append(contentsOf: UnsafeBufferPointer(start: pointer, count: w))
         }
+        return Subjects(width: w, height: h, labels: labels)
+    }
+
+    // If Vision cannot run, look for one continuous edge below a quiet background.
+    // A successful Vision request with no subject still goes straight to drawing.
+    static func contrastRidge(_ image: CGImage) -> Subjects? {
+        let ratio = min(1, 256.0 / Double(max(image.width, image.height)))
+        let w = Int(Double(image.width) * ratio)
+        let h = Int(Double(image.height) * ratio)
+        guard min(w, h) >= 24,
+            let context = CGContext(
+                data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ),
+            let data = context.data
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        defer { withExtendedLifetime(context) {} }
+        let rgb = data.assumingMemoryBound(to: UInt8.self)
+        func contrast(_ a: Int, _ b: Int) -> Int {
+            var peak = 0
+            for channel in 0..<3 {
+                peak = max(peak, abs(Int(rgb[a * 4 + channel]) - Int(rgb[b * 4 + channel])))
+            }
+            return peak
+        }
+        let threshold = 55
+        var labels = [UInt8](repeating: 0, count: w * h)
+        let minimumSpan = max(8, w / 5)
+        var segment = [Int]()
+        func finish() {
+            if segment.count >= minimumSpan {
+                for index in segment { labels[index] = 1 }
+            }
+            segment.removeAll(keepingCapacity: true)
+        }
+        for x in 0..<w {
+            let edge = (2..<(h - 2)).first { y in
+                let i = y * w + x
+                return contrast(i - 2 * w, i) >= threshold && contrast(i - 2 * w, i + w) >= threshold
+            }
+            guard let y = edge, y >= h / 12 else { finish(); continue }
+            if let last = segment.last, abs(last / w - y) > h / 16 { finish() }
+            segment.append(y * w + x)
+        }
+        finish()
+        guard labels.contains(1) else { return nil }
         return Subjects(width: w, height: h, labels: labels)
     }
 }
