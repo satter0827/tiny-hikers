@@ -35,6 +35,13 @@ struct Field {
         Simulation.printBounds.applying(CGAffineTransform(scaleX: scale, y: scale))
             .offsetBy(dx: rect.minX, dy: rect.minY)
     }
+
+    var photoRect: CGRect {
+        let border = printRect.width * 0.038
+        var inner = printRect.insetBy(dx: border, dy: border)
+        inner.size.height -= border * 1.6
+        return inner
+    }
 }
 
 struct NightSky: View {
@@ -70,10 +77,16 @@ struct NightSky: View {
 }
 
 private struct EmptyPrint: View {
-    let rect: CGRect
+    let field: Field
     let selectPhoto: () -> Void
     var body: some View {
-        let border = rect.width * 0.038
+        let rect = field.printRect
+        let photo = field.photoRect
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color(red: 1, green: 0.985, blue: 0.94))
+            .frame(width: rect.width, height: rect.height)
+            .shadow(color: .black.opacity(0.24), radius: 0, y: 6)
+            .position(x: rect.midX, y: rect.midY)
         Button(action: selectPhoto) {
             VStack(spacing: 12) {
                 Image(decorative: Artwork.icons[0], scale: 1)
@@ -82,16 +95,11 @@ private struct EmptyPrint: View {
                 Text("写真を選ぶ").font(.title3.bold()).foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.65)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: photo.width, height: photo.height)
             .background(Color(red: 0.12, green: 0.25, blue: 0.42))
-            .padding(border).padding(.bottom, border * 1.6)
-            .background(Color(red: 1, green: 0.985, blue: 0.94))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .shadow(color: .black.opacity(0.24), radius: 0, y: 6)
         }
         .accessibilityIdentifier("photos")
-        .frame(width: rect.width, height: rect.height)
-        .position(x: rect.midX, y: rect.midY)
+        .position(x: photo.midX, y: photo.midY)
     }
 }
 
@@ -120,7 +128,7 @@ struct Stage: View {
                         .position(x: field.rect.midX, y: field.rect.midY)
                         .transition(.scale(scale: 0.54).combined(with: .opacity))
                 } else {
-                    EmptyPrint(rect: field.printRect, selectPhoto: selectPhoto)
+                    EmptyPrint(field: field, selectPhoto: selectPhoto)
                 }
             }
             .animation(quiet ? nil : .easeOut(duration: 0.24), value: studio.onFrame)
@@ -166,8 +174,9 @@ struct Stage: View {
                     }
                 }
             }
-            if !studio.reviewing { controls }
+            if !studio.reviewing { controls.id(studio.world.state.id) }
         }.clipped()
+            .onChange(of: studio.world.state.id) { cancel() }
             .onDisappear { cancel() }
     }
 
@@ -334,16 +343,10 @@ struct Stage: View {
             bridge(at: p)
         } else if let selected {
             if dragStarted {
-                if field.bin.contains(location) {
-                    studio.putAway(selected)
-                } else {
-                    motion.sample(location, at: time)
-                    if !studio.game.release(
-                        velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
-                    {
-                        studio.ropeHint = UUID()
-                    }
-                }
+                motion.sample(location, at: time)
+                studio.finishDrag(
+                    selected, overDock: field.bin.contains(location),
+                    velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
             } else if studio.game.continuingCall(near: p) {
                 studio.game.call(to: p)
             } else {
@@ -354,8 +357,8 @@ struct Stage: View {
             let tap = !studio.game.pressing && start.distance(to: location) < 7
             studio.game.release(velocity: motion.velocity(scale: field.scale))
             if tap && !moved {
-                if studio.onFrame && field.printRect.contains(start) {
-                    if field.printRect.contains(location) { selectPhoto() }
+                if studio.onFrame && field.photoRect.contains(start) {
+                    if field.photoRect.contains(location) { selectPhoto() }
                 } else {
                     studio.game.call(to: p)
                 }

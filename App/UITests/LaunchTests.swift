@@ -36,6 +36,11 @@ import XCTest
         let frame = app.buttons["photos"]
         XCTAssertEqual(frame.label, "写真を選ぶ")
         capture("first-launch")
+        // Tap the white margin below the photo, away from the walking surface.
+        frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: 6)).tap()
+        XCTAssertEqual(frame.label, "写真を選ぶ")
+        XCTAssertFalse(app.buttons["capture"].exists)
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("back", in: app)
@@ -57,7 +62,12 @@ import XCTest
 
     func testPhotoSurvivesSamplesAndReset() {
         let app = launch(isolated: true)
+        tap("menu", in: app)
+        tap("Dogs", in: app)
+        XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)
+        XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員3人、道具0個")
         tap("team", in: app)
         tap("add-green", in: app)
         tap("team", in: app)
