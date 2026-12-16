@@ -71,6 +71,27 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(!FileManager.default.fileExists(atPath: file.path))
 }
 
+@Test func noisyPlayRetainsContextAcrossRelaunch() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root, limit: 12_000)
+    let trace = Trace(diagnostics)
+    trace.record(.sample, Evidence(sample: .dogs, seed: 728))
+    trace.record(.grab, Evidence(actor: 1))
+    trace.record(.invalidState, .fault, reason: .invalidFloor, Evidence(actor: 1))
+    for tick in 1...200 { trace.record(.landed, Evidence(tick: tick)) }
+    let events = try await entries(diagnostics)
+    #expect(events.prefix(3).map(\.event) == [.sample, .grab, .invalidState])
+    #expect(events.last?.details.tick == 200)
+    #expect(events.map(\.sequence) == events.map(\.sequence).sorted())
+    #expect(try Data(contentsOf: root.appendingPathComponent("events.jsonl")).count <= 12_000)
+    let next = Diagnostics(directory: root, limit: 12_000)
+    Trace(next).record(.launch)
+    let loaded = try await entries(next)
+    #expect(loaded.first?.details.seed == 728 && loaded.last?.event == .launch)
+    #expect(loaded.first?.session != loaded.last?.session)
+}
+
 @Test func restoreSaveAndRecoveryStages() async throws {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -107,6 +128,39 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(try store.read().state.id == sample.state.id)
 }
 
+@MainActor @Test func repeatedFailuresKeepEachOperationAndActor() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let directory = root.appendingPathComponent("World")
+    let diagnostics = Diagnostics(directory: root.appendingPathComponent("logs"))
+    let studio = Studio(store: WorldStore(directory: directory), diagnostics: diagnostics)
+    studio.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
+    let backup = root.appendingPathComponent("backup")
+    try FileManager.default.moveItem(at: directory, to: backup)
+    try Data().write(to: directory)
+    for reason in [Reason.timer, .phase] {
+        #expect(throws: (any Error).self) { try studio.checkpoint(reason) }
+    }
+    let trace = Trace(diagnostics)
+    for id in [1, 1, 2] {
+        trace.record(.invalidState, .fault, reason: .invalidFloor, Evidence(actor: id))
+    }
+    let events = try await entries(diagnostics)
+    let attempts = events.filter { $0.event == .checkpoint }
+    let failures = events.filter { $0.event == .saveFailed }
+    #expect(attempts.count == 2)
+    #expect(failures.map(\.operation) == attempts.map(\.operation))
+    #expect(failures.map(\.reason) == [.directory, .directory])
+    #expect(events.filter { $0.level == .fault }.map { $0.details.actor } == [1, 2])
+
+    try FileManager.default.removeItem(at: directory)
+    try FileManager.default.moveItem(at: backup, to: directory)
+    try studio.checkpoint(.timer, recovering: true)
+    let recovery = try await entries(diagnostics).suffix(3)
+    #expect(recovery.map(\.event) == [.checkpoint, .saved, .saveRecovered])
+    #expect(Set(recovery.map(\.operation)).count == 1)
+}
+
 @MainActor @Test func replacementDecisionKeepsItsOperation() async throws {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -115,17 +169,82 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
         store: WorldStore(directory: root.appendingPathComponent("World")), diagnostics: diagnostics)
     studio.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
     for accept in [false, true] {
-        studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+        let trace = Trace(diagnostics)
+        trace.record(.photoStarted, reason: .picker)
+        trace.record(.terrainReady, reason: accept ? .manual : .automatic)
+        Trace.$current.withValue(trace) {
+            studio.importPhoto(
+                Artwork.background(.cat), original: nil, paths: accept ? [] : Backdrop.cat.paths)
+        }
+        if accept {
+            studio.draft?.paths = Backdrop.cat.paths
+            studio.commit()
+        }
         let prompt = try #require(try await entries(diagnostics).last)
         #expect(prompt.event == .replacementRequested)
+        #expect(prompt.operation == trace.id)
         studio.resolveReplacement(accept: accept)
         let result = try await entries(diagnostics).filter { $0.operation == prompt.operation }
         if accept {
-            #expect(result.map(\.event) == [.replacementRequested, .saved, .committed])
+            #expect(
+                result.map(\.event) == [
+                    .photoStarted, .terrainReady, .replacementRequested, .saved, .committed,
+                ])
         } else {
-            #expect(result.map(\.event) == [.replacementRequested, .cancelled])
+            #expect(result.map(\.event) == [.photoStarted, .terrainReady, .replacementRequested, .cancelled])
         }
     }
+}
+
+@MainActor @Test func importingAfterAsyncAnalysisKeepsTheSaveFailure() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root.appendingPathComponent("logs"))
+    let store = WorldStore(directory: root.appendingPathComponent("World"))
+    let studio = Studio(store: store, diagnostics: diagnostics)
+    studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
+    let original = studio.world.state.id
+    let data = try Data(contentsOf: store.file(original))
+    let trace = Trace(diagnostics)
+    trace.record(.photoStarted, reason: .file)
+    let photo = try await trace.measure("Photo analysis") { try await Photo.load(data) }
+    #expect(Trace.current == nil)
+    Trace.$current.withValue(trace) {
+        studio.importPhoto(photo.image, original: nil, paths: photo.paths)
+    }
+    if photo.paths.isEmpty {
+        studio.draft?.paths = Backdrop.cat.paths
+        studio.commit()
+    }
+    try FileManager.default.moveItem(at: store.directory, to: root.appendingPathComponent("backup"))
+    try Data().write(to: store.directory)
+    studio.resolveReplacement(accept: true)
+    #expect(studio.world.state.id == original)
+    let result = try await entries(diagnostics).filter { $0.operation == trace.id }
+    #expect(result.prefix(2).map(\.event) == [.photoStarted, .decoded])
+    #expect(result.contains { $0.event == .visionResult || $0.event == .visionFallback })
+    #expect(result.suffix(3).map(\.event) == [.terrainReady, .replacementRequested, .saveFailed])
+    #expect(result.last?.reason == .directory)
+}
+
+@MainActor @Test func editDecisionKeepsItsOperation() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root)
+    let studio = Studio(diagnostics: diagnostics)
+    studio.choose(.dogs)
+    studio.edit()
+    studio.commit()
+    let events = try await entries(diagnostics)
+    let edit = try #require(events.first { $0.event == .edit })
+    #expect(events.last?.event == .committed)
+    #expect(events.last?.operation == edit.operation)
+    studio.edit()
+    studio.cancelEdit()
+    let cancelled = try await entries(diagnostics).suffix(2)
+    #expect(cancelled.map(\.event) == [.edit, .cancelled])
+    #expect(cancelled.first?.operation == cancelled.last?.operation)
+    #expect(cancelled.first?.operation != edit.operation)
 }
 
 @Test func visionAndEncodingFailuresHaveIndependentOperations() async throws {
@@ -154,6 +273,54 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(events[0].operation == events[1].operation)
     #expect(events[1].operation != events[2].operation)
     #expect(Trace.current == nil)
+}
+
+@MainActor @Test func interactionLogMatchesRecipientsAndRejectedTouches() async throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let diagnostics = Diagnostics(directory: root)
+    let studio = Studio(diagnostics: diagnostics)
+    studio.choose(.cat)
+    let red = try #require(studio.game.actors.first { $0.kind == .red })
+    studio.call(to: red.center)
+    let responder = try #require(studio.game.actors.first { $0.responding })
+    studio.give(.balloon, to: red.id)
+    let balloon = try #require(studio.game.actors.last)
+    #expect(balloon.tether == red.id)
+    studio.grab(balloon.id)
+    studio.drag(to: red.center)
+    let missing = 99_999
+    studio.grab(missing)
+    studio.release()
+    studio.tap(missing)
+    studio.give(.balloon, to: missing)
+
+    let events = try await entries(diagnostics)
+    let call = try #require(events.first { $0.event == .call })
+    #expect(call.details.count == 1 && call.details.actor == responder.id)
+    let added = try #require(events.first { $0.event == .added })
+    #expect(added.details.actor == balloon.id && added.details.related == red.id)
+    let grab = try #require(events.first { $0.event == .grab })
+    let release = try #require(events.first { $0.event == .release })
+    #expect(grab.operation == release.operation)
+    #expect(release.details.related == red.id)
+    #expect(events.filter { $0.details.actor == missing }.map(\.event) == [.rejected, .rejected])
+    #expect(events.last?.event == .rejected && events.last?.details.related == missing)
+
+    let high = try #require(Ridge([CGPoint(x: 30, y: 80), CGPoint(x: 360, y: 80)]))
+    let low = try #require(Ridge([CGPoint(x: 30, y: 260), CGPoint(x: 360, y: 260)]))
+    studio.game = Simulation(paths: [high, low], aspect: 1, seed: 42)
+    studio.game.add(.yellow, at: low.at(200))
+    let person = studio.game.actors[0]
+    studio.place(.rope, at: person.center)
+    let rope = try #require(try await entries(diagnostics).last)
+    #expect(rope.details.kind == .rope && rope.details.related == person.id)
+    #expect(rope.details.actor == studio.game.actors[0].support)
+    studio.call(to: person.center, all: true)
+    let gathered = try #require(try await entries(diagnostics).last)
+    #expect(gathered.event == .call && gathered.details.count == 1)
+    #expect(gathered.details.actor == person.id && gathered.reason == .gather)
+    #expect(call.reason == nil)
 }
 
 @MainActor @Test func bridgeTraceIdentifiesAffectedRiders() async throws {
@@ -241,7 +408,7 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     let diagnostics = Diagnostics(directory: root)
     let trace = Trace(diagnostics)
     let seed: UInt64 = 728
-    var game = Simulation(sample: .dogs, seed: seed)
+    var game = Trace.$current.withValue(trace) { Simulation(sample: .dogs, seed: seed) }
     let foot = game.paths[0].points[0]
     while game.canAdd(.green) { game.add(.green, at: foot) }
     while game.canAdd(.ball) { game.add(.ball, at: foot) }
@@ -255,7 +422,10 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(game.actors == reference.actors, "seed=\(seed) tick=\(game.tick)")
     #expect(game.isRestorable)
     let events = try await entries(diagnostics)
-    #expect(!events.isEmpty && events.count < game.tick)
+    #expect(events.count > 1 && events.count < game.tick)
+    #expect(
+        events.first?.event == .sample && events.first?.details.seed == seed,
+        "first=\(events.first?.sequence ?? 0) last=\(events.last?.sequence ?? 0) count=\(events.count)")
     #expect(events.allSatisfy { $0.level != .fault })
     #expect(try Data(contentsOf: root.appendingPathComponent("events.jsonl")).count <= 1_000_000)
 }

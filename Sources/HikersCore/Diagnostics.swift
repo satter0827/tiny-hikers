@@ -21,7 +21,7 @@ package enum Reason: String, Codable, Sendable {
     case timer, phase, world, actors, edit, exit, menu, processing, dialog
     case picker, file, decode, vision, noSubject, invalidMask, mask, manual, automatic
     case photo, video, render, effects, mux, finalize, permission, original, save, share
-    case limit, bridgeSpan, placement, missingActor, bridgeRemoved, bridgeMoved, renumbered
+    case limit, bridgeSpan, placement, gather, missingActor, bridgeRemoved, bridgeMoved, renumbered
     case unrelatedRider, invalidFloor, impact, outOfBounds, jump, contact, interrupted
 }
 
@@ -92,6 +92,24 @@ struct Entry: Codable, Sendable {
     let code: Int?
     let details: Evidence
 
+    // Keep setup, user actions and failures longer than routine physics and autosaves.
+    var isContext: Bool {
+        switch event {
+        case .landed, .bounced, .supportChanged, .fell, .returnStarted, .returned, .pickedUp,
+            .checkpoint, .saved, .updatesResumed, .slowUpdate:
+            false
+        default:
+            true
+        }
+    }
+
+    func repeats(_ prior: Entry) -> Bool {
+        operation == prior.operation && event == prior.event && reason == prior.reason
+            && domain == prior.domain && code == prior.code && details.actor == prior.details.actor
+            && details.related == prior.details.related && details.floor == prior.details.floor
+            && (0..<30).contains(time.timeIntervalSince(prior.time))
+    }
+
     enum Platform: String, Codable {
         case mac, iPhone, simulator
         static var current: Self {
@@ -153,11 +171,12 @@ package final class Diagnostics: @unchecked Sendable {
     private let file: URL
     private let limit: Int
     private var sequence = 0
-    private var lines: [(date: Date, data: Data)] = []
+    private var lines: [(date: Date, data: Data, context: Bool)] = []
+    private var oldest = Date.distantFuture
     private var bytes = 0
     private var written = 0
     private var scheduled = false
-    private var lastFailure: (Event, Reason?, FailureDomain?, Int?, Date)?
+    private var lastFailure: Entry?
     private let encoder = JSONEncoder()
     private let version: String
     private let build: String
@@ -205,21 +224,17 @@ package final class Diagnostics: @unchecked Sendable {
         let code = error.map { ($0 as NSError).code }
         let domain = error.map(FailureDomain.init)
         queue.async { [self] in
-            if event == .saveFailed || level == .fault {
-                if let lastFailure, lastFailure.0 == event, lastFailure.1 == reason,
-                    lastFailure.2 == domain, lastFailure.3 == code, time.timeIntervalSince(lastFailure.4) < 30
-                {
-                    return
-                }
-                lastFailure = (event, reason, domain, code, time)
-            } else if event == .saveRecovered {
-                lastFailure = nil
-            }
-            sequence += 1
             let entry = Entry(
-                session: session, sequence: sequence, time: time, version: version,
+                session: session, sequence: sequence + 1, time: time, version: version,
                 build: build, platform: .current, os: os, operation: operation, elapsedMs: ms,
                 level: level, event: event, reason: reason, domain: domain, code: code, details: details)
+            if event == .saveFailed || level == .fault {
+                if let lastFailure, entry.repeats(lastFailure) { return }
+                lastFailure = entry
+            } else if event == .saved || event == .saveRecovered {
+                lastFailure = nil
+            }
+            sequence = entry.sequence
             guard let line = add(entry) else { return }
             let message = String(decoding: line.dropLast(), as: UTF8.self)
             switch level {
@@ -244,21 +259,31 @@ package final class Diagnostics: @unchecked Sendable {
         guard var data = try? encoder.encode(entry) else { return nil }
         data.append(10)
         bytes += data.count
-        lines.append((entry.time, data))
+        oldest = min(oldest, entry.time)
+        lines.append((entry.time, data, entry.isContext))
         prune()
         return data
     }
 
     private func prune() {
         let cutoff = now().addingTimeInterval(-7 * 86400)
-        // Leave headroom so that a full file is compacted only occasionally.
-        let target = bytes > limit ? limit * 4 / 5 : limit
-        while let first = lines.first, first.date < cutoff || bytes > target {
-            bytes -= first.data.count
-            lines.removeFirst()
-            written = 0
-            if lines.isEmpty { try? FileManager.default.removeItem(at: file) }
-        }
+        guard bytes > limit || oldest < cutoff else { return }
+        // Keep the recent tail, then older context. Leave room for the next batch.
+        let compact = bytes > limit
+        let target = compact ? limit * 4 / 5 : limit
+        let recent = compact ? limit * 3 / 5 : limit
+        bytes = 0
+        oldest = .distantFuture
+        lines = lines.reversed().filter { line in
+            guard line.date >= cutoff, bytes + line.data.count <= target,
+                bytes < recent || line.context
+            else { return false }
+            bytes += line.data.count
+            oldest = min(oldest, line.date)
+            return true
+        }.reversed()
+        written = 0
+        if lines.isEmpty { try? FileManager.default.removeItem(at: file) }
     }
 
     private func persist() {
@@ -309,7 +334,7 @@ package final class Diagnostics: @unchecked Sendable {
                     if FileManager.default.fileExists(atPath: file.path) {
                         try FileManager.default.removeItem(at: file)
                     }
-                    lines.removeAll(); bytes = 0; written = 0; lastFailure = nil
+                    lines.removeAll(); oldest = .distantFuture; bytes = 0; written = 0; lastFailure = nil
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }
