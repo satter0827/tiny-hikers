@@ -58,13 +58,13 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
     blank.setFillColor(CGColor(gray: 0.5, alpha: 1))
     blank.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
     let image = try #require(blank.makeImage())
-    #expect(Photo.contrastRidge(image) == nil)
+    #expect(Photo.terrain(image).isEmpty)
     blank.setFillColor(CGColor(gray: 0, alpha: 1))
     for start in stride(from: 0, to: 240, by: 40) {
         blank.fill(CGRect(x: start, y: 0, width: 22, height: 80))
     }
     let fragments = try #require(blank.makeImage())
-    #expect(Photo.contrastRidge(fragments) == nil)
+    #expect(Photo.terrain(fragments).isEmpty)
 }
 
 @Test func decodeAndProtectOriginal() async throws {
@@ -226,7 +226,7 @@ func movieRoundTrip(sound: Bool) async throws {
     c.setFillColor(CGColor(gray: 1, alpha: 1))
     c.fill(CGRect(x: 0, y: 0, width: 180, height: 90))
     let image = try #require(c.makeImage())
-    #expect(Photo.contrastRidge(image)?.paths(aspect: 1).count == 1)
+    #expect(Photo.terrain(image).count == 1)
 }
 
 @Test func invalidSavedIdentitiesAndUnfinishedDragsAreRejected() throws {

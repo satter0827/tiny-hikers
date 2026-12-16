@@ -66,8 +66,10 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     #expect(restored)
     g.call(to: center, all: true)
     #expect(g.actors.allSatisfy { $0.floor != nil })
+    let positions = g.actors.map(\.position)
     g.edit([flat])
-    #expect(g.actors.allSatisfy { $0.position.y == 220 })
+    #expect(g.actors.map(\.position) == positions)
+    #expect(g.actors.allSatisfy { $0.floor == nil })
 }
 
 @Test func equipmentHasConsequences() throws {
@@ -85,6 +87,8 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
         case .tent: #expect(g.actors[0].action == .sleep)
         case .ball: #expect(g.actors[1].velocity.y < 0)
         case .spring: #expect(g.actors[0].velocity.y < -400)
+        case .rope, .seesaw: #expect(g.actors[0].support == id)
+        case .balloon: #expect(g.actors[1].tether == g.actors[0].id)
         default: #expect(g.actors[0].action == .wave)
         }
         g.tap(id)
@@ -100,14 +104,14 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     var g = Simulation(sample: .dogs, seed: 22)
     let id = try #require(g.actors.first(where: { $0.kind == .bridge })?.id)
     let red = try #require(g.actors.firstIndex(where: { $0.kind == .red }))
-    #expect(g.actors[red].floor == 2)
+    #expect(g.actors[red].floor == g.paths.count)
     let result = g.remove(id)
     let removed = try #require(result)
     #expect(g.actors[red - 1].floor == nil)
     let restored = g.restore(removed)
     #expect(restored)
     g.grab(id); g.drag(to: CGPoint(x: 210, y: 330), velocity: .zero); g.release()
-    #expect(g.floors.count == 3)
+    #expect(g.floors.count == g.paths.count + 1)
     g.edit([flat])
     #expect(g.floors.count == 1)
     #expect(g.add(.bridge, at: center) != nil)
@@ -126,7 +130,8 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     g.grab(g.actors[0].id)
     g.drag(to: CGPoint(x: 0, y: 400), velocity: .zero)
     g.release()
-    #expect(g.actors[0].floor != nil)
+    #expect(g.actors[0].action == .air)
+    #expect(g.actors[0].position.y > center.y)
 }
 
 @Test func crowdKeepsFacesVisibleAndStepsOnPath() {
@@ -141,14 +146,18 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     }
 }
 
-@Test func stationaryGearResettlesWhenBridgeIsRemoved() throws {
+@Test func unsupportedTentFallsIntoTheGapWhenBridgeIsRemoved() throws {
     var g = Simulation(sample: .dogs)
     let bridge = try #require(g.actors.first(where: { $0.kind == .bridge }))
-    g.add(.tent, at: bridge.position)
-    #expect(g.actors.last?.floor == 2)
+    let gap = bridge.span!.at((g.paths[0].right + g.paths[1].left) / 2)
+    g.add(.tent, at: gap)
+    #expect(g.actors.last?.floor == g.paths.count)
     _ = g.remove(bridge.id)
-    let f = try #require(g.actors.last?.floor)
-    #expect(g.paths.indices.contains(f))
+    #expect(g.actors.last?.floor == nil)
+    g.step()
+    #expect(g.actors.last!.position.y > gap.y)
+    for _ in 0..<120 { g.step() }
+    #expect(!g.actors.contains(where: { $0.kind == .tent }))
 }
 
 @Test func smallGapCanBeCrossed() {
@@ -220,17 +229,21 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     #expect(span.points.allSatisfy { $0.y <= g.size.height - 8 })
 }
 
-@Test func aFallingHikerReturnsBeforeLeavingTheFrame() {
+@Test func aFallingHikerDisappearsThenReturnsVisibly() {
     let ledge = Ridge([CGPoint(x: 30, y: 220), CGPoint(x: 118, y: 220)])!
     var g = Simulation(paths: [ledge], aspect: 1, seed: 8)
     g.add(.red, at: ledge.at(110))
     g.actors[0].launch(CGPoint(x: 140, y: -100))
-    var lowest = 0.0
-    for _ in 0..<75 {
+    var hidden = 0, visible = 0
+    for _ in 0..<480 {
         g.step()
-        lowest = max(lowest, g.actors[0].position.y)
+        let a = g.actors[0]
+        if !a.visible { hidden += 1; #expect(g.hit(at: a.center, radius: 44) == nil) }
+        if case .returning = a.peril { visible += 1 }
+        if a.floor != nil { break }
     }
-    #expect(lowest <= g.size.height)
+    #expect(hidden >= 48 && visible >= 48)
+    #expect(g.actors[0].floor == 0)
 }
 
 @Test func dragAndUndoRebuildsBridgeAtItsOriginalAnchors() throws {

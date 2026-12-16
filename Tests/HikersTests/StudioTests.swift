@@ -115,7 +115,7 @@ import Testing
     studio.draft?.erase = true
     studio.draft?.stroke = [Backdrop.dogs.paths[0].at(100)]
     studio.draft?.finish()
-    #expect(studio.draft?.paths.count == 1)
+    #expect(studio.draft?.paths.count == Backdrop.dogs.paths.count - 1)
     studio.draft?.erase = false
     studio.draft?.stroke = [CGPoint(x: 50, y: 180), CGPoint(x: 210, y: 160)]
     studio.draft?.finish()

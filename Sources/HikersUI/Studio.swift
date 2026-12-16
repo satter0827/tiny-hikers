@@ -57,6 +57,7 @@ struct Draft {
         defer { stroke = [] }
         if erase, let p = stroke.last, let hit = paths.nearest(p), hit.point.distance(to: p) < 34 {
             paths.remove(at: hit.index)
+            if paths.isEmpty { erase = false }
             invalid = false
         } else if !erase, let path = Ridge(stroke) {
             paths.append(path); invalid = false
@@ -83,6 +84,7 @@ struct Draft {
     var deleted: Actor?
     var anchor: CGPoint?
     var feedback: String?
+    var ropeHint: UUID?
     var frozen: Bool { paused || draft != nil || reviewing }
     private var recording = Recording()
     private var time: Double?
@@ -139,7 +141,7 @@ struct Draft {
 
     private func replace(_ new: World) {
         resume()
-        world = new; paused = false
+        world = new; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
@@ -167,7 +169,7 @@ struct Draft {
         }
     }
 
-    func place(_ kind: Kind, at point: CGPoint? = nil) {
+    func place(_ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero) {
         anchor = nil
         guard game.canAdd(kind) else {
             feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
@@ -177,10 +179,17 @@ struct Draft {
             if let point { bridgePoint(point) } else { feedback = "橋の両端を順番にタップしてください。" }
             return
         }
-        let r = game.paths[0]
+        let view = viewport ?? CGRect(origin: .zero, size: game.size)
+        let r = game.paths.first { $0.right >= view.minX && $0.left <= view.maxX } ?? game.paths[0]
         let step = Double(game.actors.count % 7 + 1) / 8
-        let p = point ?? r.at(r.left + step * r.width)
-        game.add(kind, at: p)
+        let start = max(view.minX, r.left), end = min(view.maxX, r.right)
+        let x = start < end ? start + step * (end - start) : view.midX
+        let y =
+            kind == .balloon
+            ? min(view.maxY - 12, r.at(x).y - 18) : max(0, min(view.minY + kind.height, r.at(x).y - 8))
+        if game.drop(kind, at: point ?? CGPoint(x: x, y: y), velocity: velocity) == nil && kind == .rope {
+            ropeHint = UUID()
+        }
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {

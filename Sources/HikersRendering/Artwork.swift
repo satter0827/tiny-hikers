@@ -37,6 +37,19 @@ public enum Artwork {
     }()
 
     public static func image(_ kind: Kind, pose: Int = 0) -> CGImage {
-        kind.person ? people[kind.rawValue * 4 + pose] : icons[kind.rawValue + 1]
+        switch kind {
+        case .red: people[pose]
+        case .yellow: people[4 + pose]
+        case .green: people[8 + pose]
+        case .rice: icons[4]
+        case .tent: icons[5]
+        case .ball: icons[6]
+        case .spring: icons[7]
+        case .bridge: icons[8]
+        case .flag: icons[9]
+        case .seesaw: Fixtures.board
+        case .rope: Fixtures.coil
+        case .balloon: Fixtures.balloon
+        }
     }
 }

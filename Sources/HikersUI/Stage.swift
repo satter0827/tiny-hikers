@@ -5,7 +5,15 @@ import SwiftUI
 struct Field {
     let rect: CGRect
     let size: CGSize
-    let bottom: Double
+    let bin: CGRect
+    let visible: CGRect
+    var bottom: Double { bin.minY - 5 }
+    var viewport: CGRect {
+        let clip = rect.intersection(visible)
+        if clip.isNull { return CGRect(origin: .zero, size: size) }
+        return CGRect(
+            origin: point(clip.origin), size: CGSize(width: clip.width / scale, height: clip.height / scale))
+    }
     let camera: Camera
     var scale: Double { rect.width / size.width }
     func point(_ p: CGPoint) -> CGPoint { Camera.map(p, in: rect, to: size) }
@@ -38,6 +46,9 @@ struct Stage: View {
                     trace(draft.stroke, &context, .yellow)
                 } else {
                     context.withCGContext { SceneRenderer.sprites(frame, in: $0, reduceMotion: quiet) }
+                    if studio.ropeHint != nil && !studio.reviewing {
+                        for r in studio.game.floors { trace(r.points, &context, .mint) }
+                    }
                     if building {
                         for r in studio.game.paths { trace(r.points, &context, .white) }
                         if let anchor = studio.anchor {
@@ -48,6 +59,14 @@ struct Stage: View {
                         }
                     }
                     if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
+                        if a.kind != .bridge && a.kind != .balloon,
+                            let foot = studio.game.shadow(below: a.position, for: a.kind)
+                        {
+                            let path = Path(
+                                ellipseIn: CGRect(x: foot.x - 16, y: foot.y - 4, width: 32, height: 8))
+                            context.fill(path, with: .color(.black.opacity(0.45)))
+                            context.stroke(path, with: .color(.yellow), lineWidth: 2 / field.scale)
+                        }
                         let p = a.center
                         context.stroke(
                             Path(
@@ -80,6 +99,7 @@ struct Stage: View {
                         Button("足場\(i+1)を消す") {
                             if studio.draft?.paths.indices.contains(i) == true {
                                 studio.draft?.paths.remove(at: i)
+                                if studio.draft?.paths.isEmpty == true { studio.draft?.erase = false }
                             }
                         }
                     }
@@ -98,8 +118,17 @@ struct Stage: View {
             surface.accessibilityLabel("写真の遊び場")
                 .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
                 .accessibilityActions {
-                    ForEach(studio.game.actors) { actor in
-                        Button("\(actor.kind.name)\(actor.id)をタップ") { studio.game.tap(actor.id) }
+                    ForEach(studio.game.actors.filter(\.visible)) { actor in
+                        let name = "\(actor.kind.name)\(actor.id)"
+                        let riding =
+                            actor.support != nil
+                            || studio.game.actors.contains(where: { $0.tether == actor.id })
+                        Button(riding ? "\(name)が手を離す" : "\(name)をタップ") { studio.game.tap(actor.id) }
+                        if actor.kind.person {
+                            Button("\(name)に風船を渡す") { studio.place(.balloon, at: actor.center) }
+                            Button("\(name)にロープを渡す") { studio.place(.rope, at: actor.center) }
+                        }
+                        Button("\(name)をしまう") { studio.putAway(actor.id) }
                     }
                 }
         }
@@ -163,7 +192,7 @@ struct Stage: View {
         if let id = selected {
             if !dragStarted && start.distance(to: location) >= 5 { studio.game.grab(id); dragStarted = true }
             if dragStarted {
-                overBox = location.y >= field.bottom
+                overBox = field.bin.contains(location)
                 studio.game.drag(
                     to: p.offset(0, -10 / field.scale),
                     velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
@@ -181,11 +210,14 @@ struct Stage: View {
             bridge(at: p)
         } else if let selected {
             if dragStarted {
-                if location.y >= field.bottom {
+                if field.bin.contains(location) {
                     studio.putAway(selected)
                 } else {
-                    studio.game.release(
+                    if !studio.game.release(
                         velocity: CGPoint(x: speed.width / field.scale, y: speed.height / field.scale))
+                    {
+                        studio.ropeHint = UUID()
+                    }
                 }
             } else {
                 studio.game.tap(selected)

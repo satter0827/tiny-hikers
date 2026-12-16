@@ -2,50 +2,6 @@ import CoreGraphics
 import Foundation
 
 extension Simulation {
-    public mutating func step() {
-        tick += 1
-        impact = pendingImpact == true
-        pendingImpact = nil
-        let ground = floors
-        for i in actors.indices where !actors[i].kind.person && actors[i].kind.loose {
-            var a = actors[i]
-            if let owner = a.carriedBy {
-                if !actors.contains(where: { $0.id == owner && $0.action == .snack }) {
-                    a.launch(CGPoint(x: random() * 200 - 100, y: -160))
-                }
-            } else if a.action != .dangling {
-                if let f = a.floor {
-                    let r = ground[f]
-                    a.velocity.x = (a.velocity.x + r.slope(a.position.x).bounded(-2, 2) * 4) * 0.95
-                    a.position = r.at(a.position.x + a.velocity.x * Self.dt)
-                    a.angle += a.velocity.x * Self.dt / 16
-                    if a.position.x == r.left || a.position.x == r.right { a.velocity.x *= -0.5 }
-                } else {
-                    fly(&a, ground)
-                }
-            }
-            actors[i] = a
-        }
-        for i in actors.indices {
-            actors[i].effect = max(0, actors[i].effect - Self.dt)
-            guard actors[i].kind.person, actors[i].action != .dangling else { continue }
-            var a = actors[i]
-            a.cooldown = max(0, a.cooldown - Self.dt)
-            if let f = a.floor {
-                if a.wait > 0 { a.wait -= Self.dt } else { walk(&a, on: f, ground) }
-            } else {
-                fly(&a, ground)
-            }
-            actors[i] = a
-        }
-        spreadOut(on: ground, maxShift: 2)
-        for i in actors.indices where actors[i].carriedBy != nil {
-            if let owner = actors.first(where: { $0.id == actors[i].carriedBy }) {
-                actors[i].position = owner.position.offset(owner.facing * 22, -9)
-            }
-        }
-    }
-
     // Reserve a little space on either side of each person. Compress only when
     // the whole group cannot fit, and keep the boots on the original contour.
     mutating func spreadOut(on ground: [Ridge], maxShift: Double = .infinity) {
@@ -68,70 +24,10 @@ extension Simulation {
         }
     }
 
-    private mutating func fly(_ a: inout Actor, _ ground: [Ridge]) {
-        let old = a.position
-        a.velocity.y += Self.gravity * Self.dt
-        a.position = old.offset(a.velocity.x * Self.dt, a.velocity.y * Self.dt)
-        let margin: Double = a.kind.person ? 43 : 20
-        if a.position.x < margin || a.position.x > size.width - margin {
-            a.position.x = a.position.x.bounded(margin, size.width - margin)
-            if (a.position.x - size.width / 2) * a.velocity.x > 0 { a.velocity.x *= -0.64 }
-        }
-        if a.position.y < a.kind.height {
-            a.position.y = a.kind.height
-            a.velocity.y = max(0, a.velocity.y)
-        }
-        a.angle += a.velocity.x * Self.dt / (a.kind.person ? 38 : 15)
-        if let foot = ground.landing(from: old, to: a.position) {
-            let speed = a.velocity
-            a.land(foot, continuing: true)
-            if let pad = actors.firstIndex(where: {
-                $0.kind == .spring && $0.floor == foot.index && $0.position.distance(to: foot.point) < 27
-            }) {
-                bounce(&a, pad)
-            } else if a.kind.loose {
-                a.velocity.x = speed.x * 0.72
-                if speed.y > 110 {
-                    a.launch(CGPoint(x: a.velocity.x, y: -speed.y * (a.kind == .ball ? 0.73 : 0.34)))
-                }
-            } else {
-                a.effect = 0.18
-                if speed.y > 260 {
-                    impact = true
-                    for i in actors.indices
-                    where actors[i].floor == foot.index && actors[i].id != a.id
-                        && (actors[i].kind.person || actors[i].kind.loose)
-                        && abs(actors[i].position.x - a.position.x) < 30
-                    {
-                        actors[i].launch(CGPoint(x: actors[i].position.x < a.position.x ? -90 : 90, y: -171))
-                    }
-                    a.action = .wave; a.wait = 0.34
-                }
-            }
-        } else if a.position.y > size.height {
-            a.land(ground.nearest(old)!)
-            a.effect = 0.5
-        }
-    }
-
-    private mutating func bounce(_ a: inout Actor, _ i: Int) {
-        let x = (random() - 0.5) * 280
-        a.launch(CGPoint(x: x, y: -440 - random() * 130))
-        a.cooldown = 1.35
-        actors[i].effect = 0.3
-        impact = true
-        for j in actors.indices
-        where actors[j].kind.person && actors[j].floor != nil && actors[j].cooldown == 0
-            && actors[j].id != a.id
-        {
-            actors[j].target = actors[i].id; actors[j].wait = 0
-        }
-    }
-
     private mutating func choose(_ a: inout Actor, on path: Ridge) {
         let dice = random()
         let available = actors.filter {
-            !$0.kind.person && $0.id != a.lastTarget && $0.carriedBy == nil && $0.action != .dangling
+            !$0.kind.person && $0.id != a.lastTarget && ($0.settled || $0.span != nil && $0.available)
         }
         if dice < 0.54, !available.isEmpty {
             let preferred: Kind = a.kind == .green ? .rice : a.kind == .red ? .spring : .ball
@@ -181,12 +77,12 @@ extension Simulation {
         a.target = nil
     }
 
-    private mutating func walk(_ a: inout Actor, on f: Int, _ ground: [Ridge]) {
+    mutating func walk(_ a: inout Actor, on f: Int, _ ground: [Ridge]) {
         let path = ground[f]
         if a.target == nil && a.goal == nil { choose(&a, on: path) }
         guard a.floor != nil, a.wait <= 0 else { return }
         let item = actors.firstIndex {
-            $0.id == a.target && $0.carriedBy == nil && $0.action != .dangling
+            $0.id == a.target && ($0.settled || $0.span != nil && $0.available)
         }
         guard let point = item.map({ actors[$0].position }) ?? a.goal, let destination = ground.nearest(point)
         else {
@@ -226,7 +122,7 @@ extension Simulation {
                     return
                 }
                 a.goal = nil; a.lastTarget = a.target; a.target = nil; a.wait = 0.32; a.action = .idle
-                if let item { use(&a, item) }
+                if let item, a.grace <= 0 { use(&a, item) }
                 return
             }
         }
@@ -274,6 +170,15 @@ extension Simulation {
             actors[i].launch(CGPoint(x: a.facing * (130 + random() * 130), y: -290))
             a.action = .wave; impact = true
         case .spring: bounce(&a, i)
+        case .seesaw:
+            let x = actors[i].position.x + a.facing * Play.arm * 0.75
+            onBoard(&a, i, hitX: x, impact: 0)
+        case .rope:
+            if actors[i].length > 65 {
+                a.launch(.zero)
+                a.support = actors[i].id; a.rideTime = -0.8
+                actors[i].turn = a.facing * 2.4
+            }
         case .rice:
             actors[i].floor = nil
             actors[i].angle = 0

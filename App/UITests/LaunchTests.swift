@@ -34,9 +34,16 @@ import XCTest
             forDuration: 0.15, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94)))
         tap("undo", in: app)
         tap("team", in: app)
-        tap("add-2", in: app)
+        tap("add-green", in: app)
         tap("tools", in: app)
-        tap("add-5", in: app)
+        for gear in ["seesaw", "rope", "balloon", "ball"] {
+            let item = app.buttons["add-\(gear)"]
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(item.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(item.frame.height, 44)
+            tap("add-\(gear)", in: app)
+        }
+        capture("course")
         tap("tools", in: app)
         tap("capture", in: app)
         tap("play", in: app)
@@ -63,7 +70,7 @@ import XCTest
         tap("Dogs", in: app)
         tap("tools", in: app)
         capture("playground")
-        tap("add-7", in: app)
+        tap("add-bridge", in: app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.35)).tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)).tap()
         tap("capture", in: app)
@@ -76,13 +83,13 @@ import XCTest
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         capture("landscape-overview")
         tap("tools", in: app)
-        for n in 3...8 {
+        for n in ["rice", "tent", "ball", "spring", "bridge", "flag", "seesaw", "rope", "balloon"] {
             let button = app.buttons["add-\(n)"]
             XCTAssertTrue(button.isHittable)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
             XCTAssertGreaterThanOrEqual(button.frame.width, 44)
         }
-        tap("add-6", in: app)
+        tap("add-spring", in: app)
         tap("tools", in: app)
         tap("capture", in: app)
         capture("landscape-capture")
