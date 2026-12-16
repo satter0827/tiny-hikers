@@ -288,7 +288,7 @@ package final class Diagnostics: @unchecked Sendable {
 
     package func snapshot() async -> Data {
         await withCheckedContinuation { continuation in
-            queue.async { [self] in
+            queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
                 prune()
                 persist()
                 var data = Data("[\n".utf8)
@@ -304,7 +304,7 @@ package final class Diagnostics: @unchecked Sendable {
 
     package func clear() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.async { [self] in
+            queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
                 do {
                     if FileManager.default.fileExists(atPath: file.path) {
                         try FileManager.default.removeItem(at: file)

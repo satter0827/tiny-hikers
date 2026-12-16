@@ -132,6 +132,7 @@
 "diagnostics.retention" = "To help troubleshoot issues, this device keeps records of this and the previous session for up to 7 days.";
 "diagnostics.contents" = "These records include the app and OS versions, device type, times, actions and results. Photos and file names are excluded.";
 "diagnostics.warning" = "Sharing sends the records below to the recipient you choose. Please keep them private.";
+"diagnostics.loading" = "Preparing diagnostics…";
 "diagnostics.preview" = "Records to share (JSON)";
 "diagnostics.deleted" = "Diagnostic history deleted from this device.";
 "diagnostics.report" = "Photokotoko diagnostics";

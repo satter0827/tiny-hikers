@@ -981,7 +981,7 @@ private struct DiagnosticPanel: View {
                     } else if deleted {
                         Text(playText("diagnostics.deleted")).accessibilityIdentifier("diagnosticsDeleted")
                     } else {
-                        ProgressView()
+                        ProgressView(playText("diagnostics.loading"))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }

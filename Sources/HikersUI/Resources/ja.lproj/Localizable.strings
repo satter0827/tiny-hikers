@@ -132,6 +132,7 @@
 "diagnostics.retention" = "問題の原因を調べるため、今回と前回のプレイの記録をこの端末に最長7日間残します。";
 "diagnostics.contents" = "アプリとOSのバージョン、端末の種類、時刻、操作とその結果を記録します。写真やファイル名は含みません。";
 "diagnostics.warning" = "共有すると、選んだ相手に下の記録が届きます。誰でも見られる場所には投稿しないでください。";
+"diagnostics.loading" = "診断情報を準備しています…";
 "diagnostics.preview" = "共有する内容（JSON）";
 "diagnostics.deleted" = "この端末の診断情報を削除しました。";
 "diagnostics.report" = "フォトコトコの診断情報";

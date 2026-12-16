@@ -19,7 +19,11 @@ import XCTest
         let app = launch()
         tap("menu", in: app)
         tap("diagnostics", in: app)
-        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
+        let share = app.buttons["shareDiagnostics"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertEqual(share.label, "診断情報を共有")
+        XCTAssertTrue(app.staticTexts["共有する内容（JSON）"].exists)
+        XCTAssertFalse(app.staticTexts["診断情報を準備しています…"].exists)
         tap("deleteDiagnostics", in: app)
         tap("削除する", in: app)
         XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
