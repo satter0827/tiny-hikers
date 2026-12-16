@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Darwin
 import HikersCore
 import HikersRendering
 import ImageIO
@@ -7,6 +8,38 @@ import UniformTypeIdentifiers
 public enum Output: Sendable {
     case video, photo
     public var suffix: String { self == .video ? "mp4" : "jpg" }
+}
+
+/// Both the encoder and the system share sheet may be interrupted by process termination.
+package struct ExportFiles: Sendable {
+    package static let current = ExportFiles(
+        root: FileManager.default.temporaryDirectory.appendingPathComponent(
+            "com.satter0827.TinyHikers.Exports"))
+    private let folder: URL
+
+    init(root: URL) {
+        let pid = getpid()
+        folder = root.appendingPathComponent(String(pid))
+        let manager = FileManager.default
+        guard (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+            let entries = try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        else { return }
+        for entry in entries {
+            guard let owner = pid_t(entry.lastPathComponent), owner > 0,
+                String(owner) == entry.lastPathComponent
+            else { continue }
+            // Signal zero probes existence without signaling a running editor.
+            if owner == pid || (kill(owner, 0) == -1 && errno == ESRCH) {
+                try? manager.removeItem(at: entry)
+            }
+        }
+    }
+
+    package func createDirectory() throws -> URL {
+        let location = folder.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+        return location
+    }
 }
 
 public struct Export: Sendable {
@@ -28,8 +61,7 @@ public struct Export: Sendable {
         _ kind: Output, to destination: URL, sound: Bool = true, frame: Int = Playback.count - 1
     ) async throws {
         try Task.checkCancellation()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try ExportFiles.current.createDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("Summit." + kind.suffix)
         switch kind {

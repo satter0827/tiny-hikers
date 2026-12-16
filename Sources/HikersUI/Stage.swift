@@ -72,7 +72,9 @@ struct Stage: View {
                             }
                             .onEnded { event in
                                 defer { trace = [] }
-                                guard let p = Self.normalize(event.location, in: proxy.size) else { return }
+                                guard let p = Self.normalize(event.location, in: proxy.size) else {
+                                    input([]); return
+                                }
                                 input(tool == .trace ? trace + [p] : [p])
                             })
                 }

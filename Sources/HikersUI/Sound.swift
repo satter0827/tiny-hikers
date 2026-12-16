@@ -13,10 +13,10 @@ import HikersMedia
         }
         if revision != studio.revision {
             let buffer = Effects.buffer(plan)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(
-                UUID().uuidString + ".caf")
-            defer { try? FileManager.default.removeItem(at: url) }
             do {
+                let directory = try ExportFiles.current.createDirectory()
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let url = directory.appendingPathComponent("effects.caf")
                 try AVAudioFile(forWriting: url, settings: buffer.format.settings).write(from: buffer)
                 player = try AVAudioPlayer(data: Data(contentsOf: url))
                 player?.enableRate = true

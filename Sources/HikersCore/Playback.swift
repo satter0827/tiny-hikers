@@ -32,6 +32,10 @@ public struct Playback: Equatable, Sendable {
 
     public mutating func play(now: Double, restart: Bool = false) {
         if restart || frame == Self.count - 1 { frame = 0 }
+        resume(now: now)
+    }
+
+    public mutating func resume(now: Double) {
         offset = frame
         origin = now
         playing = true

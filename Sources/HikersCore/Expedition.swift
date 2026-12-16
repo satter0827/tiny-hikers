@@ -76,10 +76,32 @@ public struct Pose: Sendable, Equatable {
 public struct Expedition: Sendable {
     public let trail: Trail
     public let performance: Performance
+    private let rescueStop: Double
+    private static let slipDistance = 58.0
 
     public init(trail: Trail, performance: Performance? = nil) {
         self.trail = trail
         self.performance = performance ?? trail.performance
+        rescueStop = self.performance == .rescue ? Self.rescueLocation(on: trail) : 0
+    }
+
+    // Pick a slope under the rookie, not under the leader. Keep the original
+    // timing when there are several equally legible places to slip.
+    private static func rescueLocation(on trail: Trail) -> Double {
+        let preferred = trail.length * 0.70
+        let offset = Trail.spacing * 2 * trail.scale
+        let slip = slipDistance * trail.scale
+        func score(_ stop: Double) -> Double {
+            let d = stop - offset
+            let drop = trail.position(at: d - slip).y - trail.position(at: d).y
+            return min(drop / slip, 0.85) - abs(stop - preferred) / trail.length
+        }
+        var best = preferred
+        let earliest = max(offset + slip, trail.length * 0.46)
+        for stop in stride(from: earliest, through: trail.length * 0.94, by: trail.length / 60) {
+            if score(stop) > score(best) { best = stop }
+        }
+        return best
     }
 
     public init(_ mountain: Mountain) {
@@ -108,7 +130,7 @@ public struct Expedition: Sendable {
             var wave = 0.0
             var walking = 0.0
             let scale = trail.scale
-            let gap = scale * 76
+            let gap = scale * Trail.spacing
             let start = (2 - i) * gap
             let finish = trail.length - i * gap
             func walk(_ from: Double, _ to: Double, _ a: Double, _ b: Double) -> Double {
@@ -118,7 +140,7 @@ public struct Expedition: Sendable {
             }
             switch performance {
             case .peaks:
-                let peak = max(2.2 * gap, trail.firstPeak ?? trail.length * 0.47) - gap * i
+                let peak = (trail.firstPeak ?? trail.length * 0.47) - gap * i
                 distance = walk(start, peak, 0.25 + delay, 2.8 + delay)
                 distance += walk(peak, finish, 4.45 + delay, 6.45 + delay) - peak
                 let notice = ramp(3.25 + delay, 3.65 + delay) - ramp(4.2, 4.6)
@@ -135,11 +157,11 @@ public struct Expedition: Sendable {
                     gaze -= 2 * (ramp(5.08, 5.35) - ramp(6.0, 6.4))
                 }
             case .rescue:
-                let stop = trail.length * 0.70 - i * gap
+                let stop = rescueStop - i * gap
                 distance = walk(start, stop, 0.22 + delay, 2.85 + delay)
                 let slip = ramp(3, 3.42) - ramp(4.02, 4.65)
                 if person == .rookie {
-                    distance -= 58 * scale * slip
+                    distance -= Self.slipDistance * scale * slip
                     lean = -0.52 * slip
                     reach = ramp(3.2, 3.5) - ramp(4.32, 4.72)
                 } else if person == .helper {

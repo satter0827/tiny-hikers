@@ -12,16 +12,15 @@ public struct HikersView: View {
     @ViewState private var studio = Studio(now: ProcessInfo.processInfo.systemUptime)
     @ViewState private var sound = Sound()
     @ViewState private var audible = false
-    @ViewState private var resume = false
     @ViewState private var selection: PhotosPickerItem?
     @ViewState private var files = false
     @ViewState private var task: Task<Void, Never>?
     @ViewState private var loading = false
     @ViewState private var exporting = false
     @ViewState private var saving = false
+    @ViewState private var choosingShare = false
     @ViewState private var shared: Delivery?
     @ViewState private var message: String?
-    @ViewState private var hint: String?
     @ViewState private var inspect = false
     @ViewState private var showMask = false
     @ViewState private var showTrail = false
@@ -29,7 +28,9 @@ public struct HikersView: View {
     private let forest = Color(red: 0.08, green: 0.29, blue: 0.23)
     private let paper = Color(red: 0.99, green: 0.975, blue: 0.93)
 
-    public init() {}
+    public init() {
+        _ = ExportFiles.current
+    }
 
     public var body: some View {
         GeometryReader { proxy in
@@ -43,7 +44,7 @@ public struct HikersView: View {
                         tool: studio.editing ? studio.tool : nil,
                         showTrail: inspect && showTrail, showMask: inspect && showMask
                     ) { points in
-                        hint = studio.input(points) ? nil : "端から少し離して、登れる場所を選び直してください。"
+                        studio.input(points)
                     }
                     .frame(maxWidth: .infinity, maxHeight: available)
                     .shadow(color: forest.opacity(0.12), radius: 7, y: 4)
@@ -85,14 +86,11 @@ public struct HikersView: View {
         .onChange(of: studio.revision) { syncSound() }
         .onChange(of: studio.playback.playing) { syncSound() }
         .onChange(of: audible) { syncSound() }
-        .onChange(of: phase) {
-            if phase != .active && studio.playback.playing {
-                resume = true
-                studio.playback.seek(studio.playback.frame)
-            } else if phase == .active && resume {
-                resume = false
-                studio.playback.play(now: now)
-            }
+        .onChange(
+            of: phase == .active && !choosingShare && !exporting && !saving && shared == nil, initial: true
+        ) {
+            _, active in
+            studio.setActive(active, now: now)
         }
         .onChange(of: selection) {
             guard let item = selection else { return }
@@ -126,7 +124,7 @@ public struct HikersView: View {
             }
         #else
             .sheet(item: $shared) { item in
-                Sharing(item: item, finish: endSharing).onDisappear { item.discard() }
+                Sharing(item: item, finish: endSharing)
             }
         #endif
         .alert(
@@ -136,7 +134,7 @@ public struct HikersView: View {
         }
         .onDisappear {
             cancelTask()
-            shared?.discard()
+            shared = nil
             sound.stop()
         }
     }
@@ -149,8 +147,7 @@ public struct HikersView: View {
             Button {
                 audible.toggle()
             } label: {
-                Image(systemName: audible ? "speaker.wave.2.fill" : "speaker.slash.fill").frame(
-                    width: 44, height: 44)
+                Image(systemName: audible ? "speaker.wave.2.fill" : "speaker.slash.fill").actionArea()
             }
             .accessibilityLabel(audible ? "効果音を切る" : "効果音を入れる")
         }
@@ -165,7 +162,8 @@ public struct HikersView: View {
                     studio.accept(Project(sample: mountain), now: now)
                 } label: {
                     Text(mountain == .cat ? "ねこ" : (mountain == .ice ? "かき氷" : "プリン"))
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+                        .font(.headline).frame(maxWidth: .infinity)
+                        .actionArea()
                         .background(selected ? forest : Color.clear, in: Capsule())
                         .foregroundStyle(selected ? .white : forest)
                 }.accessibilityIdentifier(mountain.rawValue)
@@ -186,8 +184,7 @@ public struct HikersView: View {
                         studio.playback.play(now: now)
                     }
                 } label: {
-                    Image(systemName: playback.playing ? "pause.fill" : "play.fill").frame(
-                        width: 36, height: 44)
+                    Image(systemName: playback.playing ? "pause.fill" : "play.fill").actionArea()
                 }
                 .accessibilityLabel(playback.playing ? "一時停止" : "再生")
                 .accessibilityIdentifier("play")
@@ -196,14 +193,13 @@ public struct HikersView: View {
                     studio.playback.play(now: now, restart: true)
                     syncSound()
                 } label: {
-                    Image(systemName: "arrow.counterclockwise").frame(width: 36, height: 44)
+                    Image(systemName: "arrow.counterclockwise").actionArea()
                 }
                 .accessibilityLabel("もう一度登る")
                 Button {
                     studio.edit()
-                    hint = nil
                 } label: {
-                    Label("コースを直す", systemImage: "pencil").font(.subheadline.bold()).frame(minHeight: 44)
+                    Label("コースを直す", systemImage: "pencil").font(.subheadline.bold()).actionArea()
                 }.accessibilityIdentifier("edit").disabled(loading)
             }
             if !sample { videoButton }
@@ -221,26 +217,38 @@ public struct HikersView: View {
             }
             HStack(spacing: 16) {
                 if sample {
-                    Button("動画を保存") { export(.video) }
+                    Button {
+                        export(.video)
+                    } label: {
+                        Text("動画を保存").actionArea()
+                    }
                 } else {
-                    Button("見本へ") {
+                    Button {
                         cancelTask()
                         studio.accept(Project(sample: .cat), now: now)
+                    } label: {
+                        Text("見本へ").actionArea()
                     }
                 }
-                Button("記念写真を保存") { export(.photo) }.accessibilityIdentifier("photo")
-                Menu {
+                Button {
+                    export(.photo)
+                } label: {
+                    Text("記念写真を保存").actionArea()
+                }
+                .accessibilityIdentifier("photo")
+                Button {
+                    choosingShare = true
+                } label: {
+                    Label("共有", systemImage: "square.and.arrow.up").actionArea()
+                }
+                .fixedSize().accessibilityIdentifier("share")
+                .confirmationDialog("共有する作品", isPresented: $choosingShare, titleVisibility: .visible) {
                     Button("動画を共有") { export(.video, share: true) }
                     Button("記念写真を共有") { export(.photo, share: true) }
-                } label: {
-                    Label("共有", systemImage: "square.and.arrow.up")
+                    Button("取り消す", role: .cancel) {}
                 }
-                #if os(macOS)
-                    .menuStyle(.borderlessButton)
-                #endif
-                .fixedSize().accessibilityIdentifier("share")
             }
-            .font(.subheadline.bold()).minimumScaleFactor(0.8).frame(minHeight: 40)
+            .font(.subheadline.bold()).minimumScaleFactor(0.8)
         }
     }
 
@@ -257,17 +265,21 @@ public struct HikersView: View {
             if studio.project.tools.count > 1 {
                 Picker("コースの修正", selection: $studio.tool) {
                     ForEach(studio.project.tools, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().onChange(of: studio.tool) { hint = nil }
+                }.pickerStyle(.segmented).labelsHidden()
             }
-            Text(hint ?? studio.tool.instruction).font(.subheadline).multilineTextAlignment(.center)
+            Text(studio.instruction).font(.subheadline).multilineTextAlignment(.center)
             HStack(spacing: 14) {
-                Button("取り消す") { studio.cancel(now: now) }.frame(minHeight: 44).accessibilityIdentifier(
-                    "cancel")
+                Button {
+                    studio.cancel(now: now)
+                } label: {
+                    Text("取り消す").actionArea()
+                }
+                .accessibilityIdentifier("cancel")
                 Button {
                     studio.commit(now: now)
                 } label: {
                     Text("登り直す").primaryLabel(forest)
-                }.disabled(studio.project.trail == nil).accessibilityIdentifier("commit")
+                }.disabled(!studio.canCommit).accessibilityIdentifier("commit")
             }
         }
     }
@@ -342,10 +354,10 @@ public struct HikersView: View {
         task = Task {
             defer { if !Task.isCancelled { loading = false } }
             do {
+                try Task.checkCancellation()
                 let photo = try await Photo.load(data())
                 try Task.checkCancellation()
                 studio.accept(Project(photo: photo, original: original), now: now)
-                hint = nil
             } catch {
                 if !Task.isCancelled { message = "写真を読み込めませんでした。別の写真を選んでください。" }
             }
@@ -386,14 +398,17 @@ public struct HikersView: View {
         }
     }
 
-    private func endSharing(_ failed: Bool) {
-        shared?.discard()
-        shared = nil
+    private func endSharing(_ item: Delivery, _ failed: Bool) {
+        guard item.finishSharing(current: &shared) else { return }
         if failed { message = "共有できませんでした。共有先を選び直してください。" }
     }
 }
 
 extension View {
+    nonisolated fileprivate func actionArea() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     nonisolated fileprivate func primaryLabel(_ color: Color, filled: Bool = true) -> some View {
         self.font(.headline).foregroundStyle(filled ? Color.white : color)
             .frame(maxWidth: .infinity, minHeight: 52)

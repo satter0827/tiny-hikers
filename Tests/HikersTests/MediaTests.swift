@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Darwin
 import HikersCore
 @testable import HikersMedia
 import HikersRendering
@@ -45,6 +46,32 @@ private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
     let x = try rgb(a), y = try rgb(b)
     let total = zip(x, y).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
     return Double(total) / Double(x.count)
+}
+
+@Test func unavailableVisionRequiresAContinuousRidge() throws {
+    for mountain in Mountain.allCases {
+        let image = ExpeditionRenderer(mountain).background
+        let ridge = try #require(Photo.contrastRidge(image))
+        let trail = try #require(ridge.route(for: 1, aspect: Double(image.width) / Double(image.height)))
+        let onRidge = trail.points.filter {
+            abs($0.y * 900 - mountain.route.height($0.x * 1000)) < 25
+        }
+        #expect(Double(onRidge.count) >= 0.90 * Double(trail.points.count))
+    }
+    let blank = try #require(
+        CGContext(
+            data: nil, width: 240, height: 160, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    blank.setFillColor(CGColor(gray: 0.5, alpha: 1))
+    blank.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
+    let image = try #require(blank.makeImage())
+    #expect(Photo.contrastRidge(image) == nil)
+    blank.setFillColor(CGColor(gray: 0, alpha: 1))
+    for start in stride(from: 0, to: 240, by: 40) {
+        blank.fill(CGRect(x: start, y: 0, width: 22, height: 80))
+    }
+    let fragments = try #require(blank.makeImage())
+    #expect(Photo.contrastRidge(fragments) == nil)
 }
 
 @Test func decodeAndProtectOriginal() async throws {
@@ -138,6 +165,25 @@ func movieRoundTrip(sound: Bool) async throws {
     #expect(last.width == 318 && last.height == 502)
     let error = try difference(last, still)
     #expect(error < 8)
+}
+
+@Test func relaunchRemovesInterruptedExportsOnly() throws {
+    let root = try folder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manager = FileManager.default
+    let abandoned = root.appendingPathComponent(String(pid_t.max))
+    let active = root.appendingPathComponent(String(getppid()))
+    let unrelated = root.appendingPathComponent("other")
+    for entry in [abandoned, active, unrelated] {
+        try manager.createDirectory(at: entry, withIntermediateDirectories: false)
+        try Data([1]).write(to: entry.appendingPathComponent("file"))
+    }
+    let first = try ExportFiles(root: root).createDirectory()
+    #expect(!manager.fileExists(atPath: abandoned.path))
+    try Data([2]).write(to: first.appendingPathComponent("interrupted.mp4"))
+    let second = try ExportFiles(root: root).createDirectory()
+    #expect(!manager.fileExists(atPath: first.path))
+    for url in [second, active, unrelated] { #expect(manager.fileExists(atPath: url.path)) }
 }
 
 @Test func canceledVideoDoesNotLeaveOutput() async throws {
