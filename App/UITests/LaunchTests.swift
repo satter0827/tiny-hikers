@@ -32,17 +32,27 @@ import XCTest
 
     func testOpeningAndSamples() {
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launch()
+        let app = launch(isolated: true)
         let frame = app.buttons["photos"]
         XCTAssertEqual(frame.label, "写真を選ぶ")
         capture("first-launch")
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("back", in: app)
-        XCTAssertFalse(app.buttons["capture"].exists)
+        let captureButton = app.buttons["capture"]
+        XCTAssertTrue(captureButton.waitForNonExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(frame.isHittable)
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertEqual(frame.label, "写真を選ぶ")
         capture("first-landscape")
+        // The same touch surface handles the hikers and the inside of the frame.
+        let center = frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(
+            forDuration: 0.15, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
+        XCTAssertEqual(frame.label, "写真を選ぶ")
+        center.tap()
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員3人、道具0個")
     }
 
     func testPhotoSurvivesSamplesAndReset() {
