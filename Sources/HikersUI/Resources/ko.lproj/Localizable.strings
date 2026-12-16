@@ -125,3 +125,16 @@
 "action.balloon" = "%@에게 풍선 건네기";
 "action.rope" = "%@에게 밧줄 건네기";
 "action.store" = "%@ 치우기";
+
+"diagnostics.title" = "진단 정보";
+"diagnostics.retention" = "문제 해결을 위해 이번 실행과 이전 실행의 기록을 기기에 최대 7일간 보관합니다.";
+"diagnostics.contents" = "앱 및 운영체제 버전, 기기 유형, 시각, 작업 및 처리 결과가 포함됩니다. 사진과 파일 이름은 포함되지 않습니다.";
+"diagnostics.warning" = "공유하면 아래 기록이 선택한 상대에게 전달됩니다. 공개된 곳에 게시하지 마세요.";
+"diagnostics.preview" = "공유할 내용(JSON)";
+"diagnostics.deleted" = "기기에서 진단 기록을 삭제했습니다.";
+"diagnostics.report" = "Photokotoko 진단 정보";
+"diagnostics.share" = "진단 정보 공유";
+"diagnostics.delete" = "진단 정보 삭제";
+"diagnostics.confirm" = "기기에서 진단 기록을 삭제할까요?";
+"diagnostics.clear" = "삭제";
+"diagnostics.error" = "진단 정보를 삭제할 수 없습니다.";

@@ -8,6 +8,8 @@ app="build/フォトコトコ.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/TinyHikersPreview" "$app/Contents/MacOS/TinyHikersPreview"
 mkdir -p "$app/Contents/Resources"
+cp App/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+plutil -lint "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 ditto "$bin/TinyHikers_HikersRendering.bundle" "$app/Contents/Resources/TinyHikers_HikersRendering.bundle"
 ditto "$bin/TinyHikers_HikersUI.bundle" "$app/Contents/Resources/TinyHikers_HikersUI.bundle"
 for folder in App/*.lproj; do

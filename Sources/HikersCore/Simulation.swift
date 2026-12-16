@@ -155,6 +155,7 @@ public struct Simulation: Codable, Sendable {
     public static let printBounds = CGRect(x: 44, y: 124, width: Terrain.baseSide - 88, height: 222)
 
     public static func onFrame(seed: UInt64 = .random(in: 1...UInt64.max)) -> Simulation {
+        Trace.current?.record(.frameOpened, .notice, Evidence(tick: 0, seed: seed))
         let edge = Ridge([printBounds.origin, CGPoint(x: printBounds.maxX, y: printBounds.minY)])!
         var game = Simulation(paths: [edge], aspect: 1, seed: seed)
         func point(_ fraction: Double) -> CGPoint { edge.at(edge.left + edge.width * fraction) }
@@ -170,6 +171,7 @@ public struct Simulation: Codable, Sendable {
 
     public init(sample: Backdrop, seed: UInt64 = .random(in: 1...UInt64.max)) {
         self.init(paths: sample.paths, aspect: 852.0 / 1846, seed: seed)
+        Trace.current?.record(.sample, .notice, Evidence(tick: tick, sample: sample, seed: seed))
         let positions: [Double]
         switch sample {
         case .cat:

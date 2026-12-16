@@ -191,7 +191,11 @@ extension Simulation {
 
     private func cross(_ a: inout Actor, _ leg: (start: CGPoint, end: CGPoint, index: Int), _ ground: [Ridge])
     {
-        if leg.start.distance(to: leg.end) < 4 {
+        let crossing = leg.start.distance(to: leg.end) < 4
+        Trace.current?.record(
+            .supportChanged, reason: crossing ? .contact : .jump,
+            Evidence(tick: tick, actor: a.id, previousFloor: a.floor, floor: leg.index))
+        if crossing {
             a.floor = leg.index; a.position = leg.end
         } else {
             // Land just past the lip. Gravity is applied before each position update.
@@ -229,6 +233,7 @@ extension Simulation {
             actors[i].floor = nil
             actors[i].angle = 0
             actors[i].carriedBy = a.id
+            Trace.current?.record(.pickedUp, Evidence(tick: tick, actor: actors[i].id, related: a.id))
             if let friend = actors.first(where: {
                 $0.kind.person && $0.id != a.id && $0.floor == a.floor
                     && $0.position.distance(to: a.position) < 95

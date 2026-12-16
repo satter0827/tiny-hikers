@@ -18,6 +18,10 @@ case "$action" in
     sh scripts/check-localizations.sh "$app"
     test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"
     test -s "$app/Assets.car"
+    plutil -lint "$app/PrivacyInfo.xcprivacy"
+    binary=$(xcrun dwarfdump --uuid "$app/TinyHikers" | awk '/arm64/ {print $2}')
+    symbols=$(xcrun dwarfdump --uuid "$app.dSYM" | awk '/arm64/ {print $2}')
+    test -n "$binary" && test "$binary" = "$symbols" || exit 1
     ;;
   device)
     : "${DEVICE_ID:?Set DEVICE_ID to the paired iPhone identifier}"

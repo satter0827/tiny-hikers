@@ -15,6 +15,19 @@ import XCTest
         add(image)
     }
 
+    func testDiagnostics() {
+        let app = launch()
+        tap("menu", in: app)
+        tap("diagnostics", in: app)
+        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 8))
+        tap("deleteDiagnostics", in: app)
+        tap("削除する", in: app)
+        XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shareDiagnostics"].exists)
+        tap("closeDiagnostics", in: app)
+        XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
+    }
+
     private func launch(isolated: Bool = false, language: String = "ja", large: Bool = false)
         -> XCUIApplication
     {
@@ -55,23 +68,20 @@ import XCTest
         XCTAssertEqual(app.buttons["Cat"].label, "ねこ山")
         XCTAssertEqual(app.buttons["Flan"].label, "プリン島")
         XCTAssertEqual(app.buttons["Dogs"].label, "わんこ公園")
-        let sky = app.switches["local-sky"]
+        let sky = app.buttons["local-sky"]
         XCTAssertTrue(sky.waitForExistence(timeout: 5))
         XCTAssertEqual(sky.label, "現在地の空に合わせる")
-        // The row includes the label. Hit the switch's center, away from its rounded corners.
-        let control = sky.switches.firstMatch
         let fallback = app.staticTexts["現在地を取得できないため、地域の代表地点の空を表示しています。"]
         func setLocalSky(_ enabled: Bool) {
-            let toggle = control.exists ? control : sky
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sky.tap()
             if enabled {
                 XCTAssertTrue(fallback.waitForExistence(timeout: 5))
             } else {
                 XCTAssertTrue(fallback.waitForNonExistence(timeout: 5))
             }
-            XCTAssertEqual(sky.value as? String, enabled ? "1" : "0")
+            XCTAssertEqual(sky.isSelected, enabled)
         }
-        if sky.value as? String == "1" { setLocalSky(false) }
+        if sky.isSelected { setLocalSky(false) }
         setLocalSky(true)
         setLocalSky(false)
         capture("sample-menu")

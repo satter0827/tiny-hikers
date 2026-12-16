@@ -29,6 +29,7 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人�
 | FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |
 | NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
+| NFR-003 | 写真や個人情報を含めずに操作から不具合まで追跡し、本人の意思で履歴を共有できる | [実装済み](../engineering-log/2026-12-16-diagnostics.md) | [診断履歴](architecture.md#診断履歴) | [原因の追跡](verification.md#原因の追跡) |
 | NFR-004 | 日本語・英語・繁体字中国語・韓国語で画面、読み上げ、遊び方が一致する | [実装済み](../engineering-log/2026-12-16-language.md) | [言語と表示](architecture.md#言語と表示) | [言語と表示](verification.md#言語と表示) |
 
 ## 検証方法

@@ -125,3 +125,16 @@
 "action.balloon" = "把氣球交給%@";
 "action.rope" = "把繩子交給%@";
 "action.store" = "收起%@";
+
+"diagnostics.title" = "診斷資訊";
+"diagnostics.retention" = "為了協助排查問題，此裝置會保留本次與上次使用的記錄，最長 7 天。";
+"diagnostics.contents" = "記錄包含 App 和作業系統版本、裝置類型、時間、操作與處理結果，不含照片或檔名。";
+"diagnostics.warning" = "分享時，您選擇的對象會收到下方記錄。請勿公開張貼。";
+"diagnostics.preview" = "要分享的內容（JSON）";
+"diagnostics.deleted" = "已刪除此裝置上的診斷記錄。";
+"diagnostics.report" = "Photokotoko 診斷資訊";
+"diagnostics.share" = "分享診斷資訊";
+"diagnostics.delete" = "刪除診斷資訊";
+"diagnostics.confirm" = "要刪除此裝置上的診斷記錄嗎？";
+"diagnostics.clear" = "刪除";
+"diagnostics.error" = "無法刪除診斷資訊。";

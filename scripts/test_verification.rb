@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "minitest/autorun"
 require "open3"
 require "timeout"
@@ -99,6 +100,24 @@ class VerificationTest < Minitest::Test
     refute File.exist?("#{@root}/args")
     assert_equal 42, run_sim("SIMULATOR_ID" => "two", "BOOT_STATUS" => "42")
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+  end
+
+  def test_diagnostics_match_the_result_even_when_the_shared_link_is_newer
+    base = "#{@root}/build/ios/Logs/Test/selected"
+    FileUtils.mkdir_p("#{base}.xcresult")
+    FileUtils.touch("#{base}.xcresult/Info.plist")
+    File.write("#{@root}/results", JSON.generate(result: "Passed", testFailures: []))
+    File.write("#{@root}/build/ui-events.jsonl", "unrelated\n")
+    diagnose = File.expand_path("diagnose.rb", __dir__)
+    report = lambda do
+      output, status = Open3.capture2e(@env, RbConfig.ruby, diagnose, "test", chdir: @root)
+      assert status.success?, output
+      JSON.parse(File.read("#{@root}/local/diagnostics/test.json"))
+    end
+    refute report.call.key?("events")
+    event = { time: 0, session: "selected", operation: "photo", event: "launch", details: {} }
+    File.write("#{base}.jsonl", JSON.generate(event) + "\npartial")
+    assert_equal ["selected"], report.call.fetch("events").map { |e| e.fetch("session") }
   end
 
   def test_history_and_failure

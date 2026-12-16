@@ -125,3 +125,16 @@
 "action.balloon" = "Give %@ a balloon";
 "action.rope" = "Give %@ a rope";
 "action.store" = "Put away %@";
+
+"diagnostics.title" = "Diagnostics";
+"diagnostics.retention" = "To help troubleshoot issues, this device keeps records of this and the previous session for up to 7 days.";
+"diagnostics.contents" = "These records include the app and OS versions, device type, times, actions and results. Photos and file names are excluded.";
+"diagnostics.warning" = "Sharing sends the records below to the recipient you choose. Please keep them private.";
+"diagnostics.preview" = "Records to share (JSON)";
+"diagnostics.deleted" = "Diagnostic history deleted from this device.";
+"diagnostics.report" = "Photokotoko diagnostics";
+"diagnostics.share" = "Share diagnostics";
+"diagnostics.delete" = "Delete diagnostics";
+"diagnostics.confirm" = "Delete diagnostic history from this device?";
+"diagnostics.clear" = "Delete";
+"diagnostics.error" = "Couldn’t delete diagnostics.";

@@ -106,6 +106,7 @@ struct Draft {
     }
     var feedback: Feedback?
     private(set) var awaitingReplacement = false
+    @ObservationIgnored private var replacementTrace: Trace?
     private var personalWorld: World { home?.world ?? world }
     var hasPhoto: Bool {
         if case .photo = personalWorld.background { return true }
@@ -118,20 +119,105 @@ struct Draft {
     private var time: Double?
     private var remainder = 0.0
 
-    init(store: WorldStore? = nil) {
-        self.store = store
-        world = (try? store?.read()) ?? World()
+    let diagnostics: Diagnostics?
+    @ObservationIgnored private var motion: Trace?
+    @ObservationIgnored private var dragTrace: Trace?
+    @ObservationIgnored private var lastDelay = -Double.infinity
+    @ObservationIgnored private var suspendedBy: Reason?
+
+    // A deliberate pause in the UI timer isn't evidence of a hang.
+    func noteSuspension(_ reason: Reason) {
+        if suspendedBy == nil { suspendedBy = reason }
     }
 
-    func checkpoint() throws {
-        try store?.write(world)
+    init(store: WorldStore? = nil, diagnostics: Diagnostics? = nil) {
+        self.store = store
+        self.diagnostics = diagnostics
+        motion = diagnostics.map(Trace.init)
+        if let diagnostics {
+            let trace = Trace(diagnostics)
+            trace.record(.launch, .notice)
+            world = trace.measure("Restore") { (try? store?.read()) ?? World() }
+        } else {
+            world = (try? store?.read()) ?? World()
+        }
+    }
+
+    func checkpoint(_ trigger: Reason = .world) throws {
+        guard let store, case .photo = world.background else { return }
+        if let trace = operation() {
+            trace.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
+            try trace.measure("Checkpoint") { try store.write(world) }
+        } else {
+            try store.write(world)
+        }
     }
 
     func reset() throws {
-        try store?.clear()
+        let trace = operation()
+        do { try store?.clear() } catch {
+            trace?.record(.resetFailed, .error, reason: .cleanup, error: error)
+            throw error
+        }
         home = nil
-        replace(World())
+        Trace.$current.withValue(trace) { replace(World()) }
     }
+
+    private func operation() -> Trace? { diagnostics.map(Trace.init) }
+
+    func grab(_ id: Int) {
+        dragTrace = operation()
+        game.grab(id)
+        dragTrace?.record(
+            .grab, Evidence(tick: game.tick, actor: id, floor: game.actors.first { $0.id == id }?.floor))
+    }
+
+    func drag(to point: CGPoint, feeling: Double = 0, paused: Bool = false) {
+        // A deck is lifted on the first drag, before the player decides where to drop it.
+        guard let trace = dragTrace, let id = game.grabbed,
+            game.actors.contains(where: { $0.id == id && $0.span != nil })
+        else {
+            game.drag(to: point, feeling: feeling, paused: paused)
+            return
+        }
+        let before = game
+        game.drag(to: point, feeling: feeling, paused: paused)
+        trace.changes(from: before, to: game, target: id, reason: .bridgeMoved)
+    }
+
+    @discardableResult func release(
+        velocity: CGPoint = .zero, feeling: Double = 0, interrupted: Bool = false
+    ) -> Bool {
+        let id = game.grabbed
+        let accepted: Bool
+        if interrupted {
+            game.cancelTouch()
+            accepted = true
+        } else {
+            accepted = game.release(velocity: velocity, feeling: feeling)
+        }
+        if let id {
+            dragTrace?.record(
+                accepted ? .release : .rejected, reason: interrupted ? .interrupted : .placement,
+                Evidence(tick: game.tick, actor: id))
+        }
+        dragTrace = nil
+        return accepted
+    }
+
+    func tap(_ id: Int) {
+        let trace = operation()
+        let before = game
+        game.tap(id)
+        trace?.record(.tap, Evidence(tick: game.tick, actor: id))
+        trace?.changes(from: before, to: game, target: id, reason: .impact)
+    }
+
+    func call(to point: CGPoint, all: Bool = false) {
+        game.call(to: point, all: all)
+        operation()?.record(.call, Evidence(tick: game.tick, count: all ? game.population : nil))
+    }
+
     var size: CGSize {
         guard let draft, draft.replacing else { return game.size }
         return Terrain.size(aspect: Double(draft.image.width) / Double(draft.image.height))
@@ -139,15 +225,24 @@ struct Draft {
     var frame: Frame { reviewing ? clip[index] : Frame(game) }
 
     func interrupt() {
-        time = nil; remainder = 0
-        game.cancelTouch()
+        time = nil; remainder = 0; suspendedBy = nil
+        release(interrupted: true)
         draft?.stroke = []
     }
 
     @discardableResult func advance(now: Double) -> Bool {
-        defer { time = now }
+        defer { time = now; suspendedBy = nil }
         guard let time else { return false }
         guard !frozen || playing else { return false }
+        if now - time > 0.25 {
+            let details = Evidence(tick: game.tick, delayMs: Int((now - time) * 1000))
+            if let suspendedBy {
+                operation()?.record(.updatesResumed, reason: suspendedBy, details)
+            } else if now - lastDelay > 10 {
+                lastDelay = now
+                operation()?.record(.slowUpdate, .notice, details)
+            }
+        }
         let rate = playing ? Recording.fps : Simulation.frequency
         remainder += min(0.1, max(0, now - time)) * Double(rate)
         var impact = false
@@ -157,7 +252,7 @@ struct Draft {
                 if index == clip.count - 1 { playing = false; remainder = 0; break }
                 index += 1; impact = impact || frame.impact
             } else {
-                game.step()
+                if let motion { Trace.$current.withValue(motion) { game.step() } } else { game.step() }
                 if world.image != nil { recording.record(game) }
                 impact = impact || game.impact
             }
@@ -168,6 +263,7 @@ struct Draft {
         guard !onFrame, draft == nil else { return }
         interrupt(); anchor = nil
         clip = recording.capture(game); index = clip.count - 1
+        operation()?.record(.captured, Evidence(tick: game.tick, count: clip.count))
     }
     func play() {
         if index == clip.count - 1 { index = 0 }
@@ -186,12 +282,13 @@ struct Draft {
             }
             home = (world, camera, paused, recording, deleted)
         }
-        replace(World(sample: sample))
+        Trace.$current.withValue(operation()) { replace(World(sample: sample)) }
     }
 
     func goBack() {
         guard let home else { return }
         replace(home.world)
+        operation()?.record(.sampleClosed, Evidence(tick: game.tick))
         camera = home.camera
         paused = home.paused
         recording = home.recording
@@ -201,6 +298,7 @@ struct Draft {
 
     private func replace(_ new: World) {
         resume()
+        motion = operation()
         world = new; awaitingReplacement = false; paused = false; ropeHint = nil
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
@@ -213,41 +311,63 @@ struct Draft {
 
     func edit() {
         guard let image = world.image, draft == nil else { return }
+        operation()?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
         interrupt(); anchor = nil
         draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
     }
 
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
+        let trace = Trace.current ?? operation()
         if draft.replacing {
-            if hasPhoto { awaitingReplacement = true } else { installPhoto(draft) }
-        } else {
-            if draft.paths != game.paths {
-                game.edit(draft.paths)
-                deleted = nil
+            if hasPhoto {
+                trace?.record(.replacementRequested)
+                replacementTrace = trace
+                awaitingReplacement = true
+            } else {
+                installPhoto(draft, trace: trace)
             }
-            self.draft = nil
+            return
         }
+        if draft.paths != game.paths {
+            game.edit(draft.paths)
+            deleted = nil
+        }
+        self.draft = nil
+        trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
     func resolveReplacement(accept: Bool) {
         guard awaitingReplacement, let draft else { return }
         awaitingReplacement = false
-        if accept { installPhoto(draft) } else { self.draft = nil }
+        defer { replacementTrace = nil }
+        if accept {
+            installPhoto(draft, trace: replacementTrace)
+        } else {
+            replacementTrace?.record(.cancelled, reason: .photo)
+            self.draft = nil
+        }
     }
 
-    private func installPhoto(_ draft: Draft) {
+    private func installPhoto(_ draft: Draft, trace: Trace?) {
         var next = Simulation(
             paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
         next.moveTeam(from: personalWorld.state.game)
         let photo = World(image: draft.image, original: draft.original, game: next)
-        do { try store?.write(photo) } catch {
+        do {
+            if let trace {
+                try trace.measure("Checkpoint") { try store?.write(photo) }
+            } else {
+                try store?.write(photo)
+            }
+        } catch {
             self.draft = nil
             feedback = .saveError
             return
         }
         home = nil
         replace(photo)
+        trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
     func place(
@@ -257,6 +377,7 @@ struct Draft {
         guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
+            operation()?.record(.rejected, .notice, reason: .limit, Evidence(tick: game.tick, kind: kind))
             feedback = kind.person ? .peopleLimit : .itemLimit
             return
         }
@@ -277,24 +398,30 @@ struct Draft {
         let bottom = (foot?.y ?? view.maxY) - (kind == .balloon ? 18 : 8)
         let y = max(view.minY, kind == .balloon ? max(top, bottom) : min(top, bottom))
         let entry = point ?? CGPoint(x: foot?.x ?? view.midX, y: y)
-        if game.drop(
+        let id = game.drop(
             kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
-            == nil
-            && kind == .rope
-        {
-            ropeHint = UUID()
-        }
+        if id == nil && kind == .rope { ropeHint = UUID() }
+        operation()?.record(
+            id == nil ? .rejected : .added, reason: .placement,
+            Evidence(tick: game.tick, actor: id, kind: kind, floor: id == nil ? nil : game.actors.last?.floor)
+        )
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
+            let trace = operation()
+            var id: Int?
+            defer {
+                trace?.record(
+                    id == nil ? .rejected : .added, reason: .bridgeSpan,
+                    Evidence(tick: game.tick, actor: id, kind: .bridge))
+            }
             guard game.canAdd(.bridge) else { feedback = .itemLimit; return }
             guard let end = game.paths.nearest(point)?.point else { feedback = .chooseEnds; return }
             if let issue = Terrain.bridgeIssue(anchor, end) {
                 feedback = .bridge(issue)
-            } else if game.addBridge(from: anchor, to: end) != nil {
-                self.anchor = nil
             } else {
-                feedback = .chooseEnds
+                id = game.addBridge(from: anchor, to: end)
+                if id != nil { self.anchor = nil } else { feedback = .chooseEnds }
             }
         } else {
             anchor = game.paths.nearest(point)?.point
@@ -304,16 +431,73 @@ struct Draft {
         guard game.grabbed == id else { return }
         if overDock && !onFrame {
             putAway(id)
-        } else if !game.release(velocity: velocity, feeling: feeling) {
+        } else if !release(velocity: velocity, feeling: feeling) {
             ropeHint = UUID()
         }
     }
     func putAway(_ id: Int) {
         guard !onFrame else { return }
-        if let removed = game.remove(id) { deleted = removed }
+        let trace = dragTrace ?? operation()
+        let before = game
+        guard let removed = game.remove(id) else {
+            trace?.record(.rejected, .notice, reason: .missingActor, Evidence(tick: game.tick, actor: id))
+            return
+        }
+        deleted = removed
+        trace?.record(.removed, Evidence(tick: game.tick, actor: id, kind: removed.kind))
+        trace?.changes(from: before, to: game, target: id, reason: .bridgeRemoved)
+        dragTrace = nil
     }
     func undo() {
-        guard let deleted, game.restore(deleted) else { return }
+        guard let deleted else { return }
+        guard game.restore(deleted) else {
+            operation()?.record(
+                .rejected, .notice, reason: .placement, Evidence(tick: game.tick, actor: deleted.id))
+            return
+        }
+        operation()?.record(.undone, Evidence(tick: game.tick, actor: deleted.id, kind: deleted.kind))
         self.deleted = nil
+    }
+}
+
+// Compare stable actor IDs. When a bridge disappears, later deck indices shift by one.
+extension Trace {
+    func changes(from before: Simulation, to after: Simulation, target: Int, reason: Reason) {
+        let bridges = before.actors.filter { $0.span != nil }
+        let deck = bridges.firstIndex { $0.id == target }.map { before.paths.count + $0 }
+        if let deck,
+            reason == .bridgeRemoved
+                || (reason == .bridgeMoved
+                    && (before.actors.first { $0.id == target }?.span
+                        != after.actors.first { $0.id == target }?.span
+                        || before.actors.contains { rider in
+                            rider.floor == deck && after.actors.first { $0.id == rider.id }?.floor != deck
+                        }))
+        {
+            record(
+                .bridgeDetached, reason: reason,
+                Evidence(tick: after.tick, actor: target, previousFloor: deck))
+        }
+        let floorCount = after.floors.count
+        for actor in after.actors {
+            guard let old = before.actors.first(where: { $0.id == actor.id }) else { continue }
+            let details = Evidence(
+                tick: after.tick, actor: actor.id, kind: actor.kind, related: target,
+                previousFloor: old.floor, floor: actor.floor, action: actor.action)
+            if let floor = actor.floor, !(0..<floorCount).contains(floor) {
+                record(.invalidState, .fault, reason: .invalidFloor, details)
+            }
+            var cause = deck == nil && reason != .impact ? Reason.placement : reason
+            if let deck, let floor = old.floor, floor != deck {
+                let shifts = floor > deck && floorCount < before.paths.count + bridges.count
+                if actor.floor != (shifts ? floor - 1 : floor) {
+                    record(.invalidState, .fault, reason: .unrelatedRider, details)
+                }
+                if shifts { cause = .renumbered }
+            }
+            if old.floor != actor.floor || old.action != actor.action {
+                record(.supportChanged, reason: cause, details)
+            }
+        }
     }
 }
