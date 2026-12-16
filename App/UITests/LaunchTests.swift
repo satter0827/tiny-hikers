@@ -149,6 +149,8 @@ import XCTest
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("photos", in: app)
+        let replacement = "おためしを始める前のこびとが新しい写真に引っ越します。自分の写真にあった道、遊び道具、リプレイは消えます。元の写真は残ります。"
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 8))
         tap("cancel-photo", in: app)
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)

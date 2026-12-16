@@ -124,6 +124,8 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     studio.game.add(.red, at: lower.at(200))
     studio.game.add(.red, at: lower.at(200))
     let selected = studio.game.actors[1]
+    #expect(studio.game.canGive(.rope, to: selected))
+    #expect(studio.game.canGive(.balloon, to: selected))
     studio.give(.balloon, to: selected.id)
     #expect(studio.game.actors.last?.tether == selected.id)
     studio.give(.rope, to: selected.id)
@@ -405,6 +407,10 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     let studio = Studio()
     studio.choose(.cat)
     let red = try #require(studio.game.actors.first { $0.kind == .red })
+    #expect(!studio.game.canGive(.rope, to: red))
+    let before = studio.game.actors
+    studio.give(.rope, to: red.id)
+    #expect(studio.game.actors == before)
     studio.place(.rope, at: red.center)
     #expect(studio.ropeHint != nil && studio.feedback == nil)
     studio.game.drop(.rope, at: CGPoint(x: 245, y: 160))

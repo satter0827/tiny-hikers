@@ -62,7 +62,8 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     let filename = language == "ja" ? "usage.md" : "usage.\(language).md"
     let guide = try String(contentsOf: root.appending(path: "docs/guides/\(filename)"), encoding: .utf8)
     for key in [
-        "photo.open", "photo.choose", "photo.change", "back", "undo", "team", "toys", "replay", "gather",
+        "sky.local", "photo.open", "photo.choose", "photo.change", "back", "undo", "team", "toys", "replay",
+        "gather",
         "path.edit", "path.done", "save.photo", "save.video", "share.photo", "share.video", "stage.photo",
         "reset", "reset.clear", "recovery.clear", "recovery.start", "diagnostics.title", "diagnostics.share",
         "diagnostics.delete",
