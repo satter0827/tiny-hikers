@@ -231,6 +231,7 @@ func movieRoundTrip(sound: Bool) async throws {
     let photo = World(image: Artwork.background(.flan), original: nil, game: Simulation(sample: .flan))
     #expect(throws: (any Error).self) { try store.write(photo) }
     #expect(!manager.fileExists(atPath: store.file(photo.state.id).path))
+    #expect(throws: MediaError.photo) { try store.clear() }
     #expect(manager.fileExists(atPath: store.manifest.path))
 }
 
@@ -244,6 +245,29 @@ func movieRoundTrip(sound: Bool) async throws {
     #expect(throws: MediaError.photo) { try store.write(invalid) }
     #expect(try store.read().state.id == first.state.id)
     #expect(!FileManager.default.fileExists(atPath: store.file(invalid.state.id).path))
+}
+
+@Test func aLaterCheckpointRetriesCleanupOnlyForKnownCopies() throws {
+    let dir = try folder()
+    let manager = FileManager.default
+    defer { try? manager.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    let first = World(image: Artwork.background(.flan), original: nil, game: Simulation(sample: .flan))
+    try store.write(first)
+    let old = store.file(first.state.id)
+    let original = dir.appendingPathComponent(UUID().uuidString + ".png")
+    try manager.copyItem(at: old, to: original)
+    try manager.setAttributes([.immutable: true], ofItemAtPath: old.path)
+    defer { try? manager.setAttributes([.immutable: false], ofItemAtPath: old.path) }
+    let second = World(image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs))
+    try store.write(second)
+    #expect(try store.read().state.id == second.state.id)
+    #expect(manager.fileExists(atPath: old.path))
+    try manager.setAttributes([.immutable: false], ofItemAtPath: old.path)
+    try store.write(second)
+    #expect(!manager.fileExists(atPath: old.path))
+    #expect(manager.fileExists(atPath: original.path))
+    #expect(try store.read().state.id == second.state.id)
 }
 
 @Test func changingAndClearingPhotosProtectsOtherFiles() throws {

@@ -15,6 +15,7 @@ public struct World: Sendable {
         public var game: Simulation
         public let id: UUID
         public let original: URL?
+        fileprivate var pendingRemoval: Set<UUID>?
     }
     public var state: State
     public let background: Background
@@ -53,6 +54,9 @@ public struct WorldStore: Sendable {
         directory: URL.applicationSupportDirectory.appending(
             path: "com.satter0827.TinyHikers/World", directoryHint: .isDirectory))
     var manifest: URL { directory.appendingPathComponent("world.json") }
+    package var hasManifest: Bool {
+        (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
     func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".png") }
 
     private func savedState() throws -> World.State {
@@ -83,7 +87,6 @@ public struct WorldStore: Sendable {
         var state = world.state
         state.game.release()
         try validate(state.game, image: image)
-        let encoded = try JSONEncoder().encode(state)
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var location = directory
@@ -91,8 +94,14 @@ public struct WorldStore: Sendable {
         values.isExcludedFromBackup = true
         try location.setResourceValues(values)
         let url = file(state.id)
+        // Keep ownership of earlier copies across a failed deletion or an interrupted cleanup.
+        let previous = try? savedState()
+        var retired = previous?.pendingRemoval ?? []
+        if let previous { retired.insert(previous.id) }
+        retired = retired.filter { $0 != state.id && manager.fileExists(atPath: file($0).path) }
+        state.pendingRemoval = retired.isEmpty ? nil : retired
+        let encoded = try JSONEncoder().encode(state)
         let creating = !manager.fileExists(atPath: url.path)
-        let previous = creating ? try? savedState() : nil
         if creating {
             let data = NSMutableData()
             guard
@@ -108,18 +117,23 @@ public struct WorldStore: Sendable {
             if creating { try? manager.removeItem(at: url) }
             throw error
         }
-        if let previous, previous.id != state.id { try? removePhoto(for: previous) }
+        for id in retired { try? removePhoto(id) }
     }
 
     public func clear() throws {
         let manager = FileManager.default
         guard manager.fileExists(atPath: manifest.path) else { return }
-        try removePhoto(for: savedState())
+        guard hasManifest else { throw MediaError.photo }
+        // An unreadable manifest identifies no photo we can safely remove.
+        if let state = try? savedState() {
+            for id in state.pendingRemoval ?? [] where id != state.id { try removePhoto(id) }
+            try removePhoto(state.id)
+        }
         try manager.removeItem(at: manifest)
     }
 
-    private func removePhoto(for state: World.State) throws {
-        let url = file(state.id)
+    private func removePhoto(_ id: UUID) throws {
+        let url = file(id)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw MediaError.photo

@@ -73,6 +73,7 @@ struct Draft {
     private var home: (world: World, camera: Camera, paused: Bool, recording: Recording, deleted: Actor?)?
     var sampling: Bool { home != nil }
     var onFrame: Bool { world.image == nil && draft == nil }
+    var canReset: Bool { !sampling && (!onFrame || store?.hasManifest == true) }
     var image: CGImage? { draft?.image ?? world.image }
     var original: URL? { (home?.world ?? world).state.original }
     var game: Simulation {
