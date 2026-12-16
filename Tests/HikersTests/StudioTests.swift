@@ -165,3 +165,37 @@ import Testing
     #expect(camera.fitted(to: portrait, in: area, path: path) == camera)
     #expect(Camera(full: true).fitted(to: portrait, in: area, path: path).zoom == 1)
 }
+
+@MainActor @Test func editAndResumeKeepTheScaleOfAHighRidge() throws {
+    let photo = Artwork.background(.cat)
+    let studio = Studio()
+    let high = try #require(Ridge([CGPoint(x: 30, y: 48), CGPoint(x: 320, y: 48)]))
+    studio.importPhoto(photo, original: nil, paths: [high])
+    let size = studio.size
+    #expect(size.width > Terrain.baseSide)
+    studio.edit()
+    #expect(studio.size == size)
+    studio.commit()
+    studio.capture()
+    #expect(studio.frame.size == size)
+    studio.resume()
+    let store = WorldStore(directory: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    try store.write(studio.world)
+    let restored = try store.read()
+    #expect(restored.state.game.size == size)
+    #expect(restored.state.game.actors == studio.game.actors)
+}
+
+@MainActor @Test func newPhotoStartsPlayingButAbandoningADraftKeepsThePreviousPause() {
+    let studio = Studio()
+    studio.paused = true
+    let before = studio.game.actors
+    let image = Artwork.background(.dogs)
+    studio.importPhoto(image, original: nil, paths: [])
+    studio.draft = nil
+    #expect(studio.paused)
+    #expect(studio.game.actors == before)
+    studio.importPhoto(image, original: nil, paths: Backdrop.dogs.paths)
+    #expect(!studio.frozen)
+}

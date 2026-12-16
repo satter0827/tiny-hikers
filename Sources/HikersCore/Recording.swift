@@ -2,11 +2,13 @@ import CoreGraphics
 import Foundation
 
 public struct Frame: Sendable, Equatable {
+    public let size: CGSize
     public let actors: [Actor]
     public let tick: Int
     public var impact: Bool
     public init(_ simulation: Simulation) {
-        actors = simulation.actors; tick = simulation.tick; impact = simulation.impact
+        size = simulation.size; actors = simulation.actors; tick = simulation.tick
+        impact = simulation.impact || simulation.pendingImpact == true
     }
 }
 

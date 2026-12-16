@@ -37,3 +37,16 @@ import Testing
     #expect(paths.landing(from: a.offset(0, -1), to: a)?.index == 0)
     #expect(paths.landing(from: a, to: a.offset(0, -1)) == nil)
 }
+
+@Test func highSubjectsKeepTheirContinuousSummit() throws {
+    var labels = [UInt8](repeating: 0, count: 100 * 100)
+    for x in 10...90 { labels[100 * (12 + abs(x - 50) / 4) + x] = 1 }
+    let mask = try #require(Subjects(width: 100, height: 100, labels: labels))
+    let paths = mask.paths(aspect: 1)
+    #expect(paths.count == 1)
+    let game = Simulation(paths: paths, aspect: 1)
+    let ridge = try #require(game.paths.first)
+    let summit = ridge.at(game.size.width * 0.5)
+    #expect(summit.y >= Kind.red.height)
+    #expect(abs(summit.y / game.size.height - 0.12) < 0.001)
+}

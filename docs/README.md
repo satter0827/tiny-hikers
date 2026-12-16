@@ -6,7 +6,7 @@
 | 目的 | 最初に読む文書 | 確認できること |
 |---|---|---|
 | 製品の範囲を決める | [要件定義](specifications/requirements.md) | 初版に含める機能、制約、検証状況 |
-| 隊員の動きを考える | [体験設計](specifications/experience.md) | 写真を選んでから登頂するまでの流れ |
+| 隊員の動きを考える | [体験設計](specifications/experience.md) | 隊員の行動、道具を使った遊びと撮影 |
 | 処理を実装する | [技術設計](specifications/architecture.md) | 処理の分担、入出力、失敗時の動作 |
 | 試作を評価する | [検証設計](specifications/verification.md) | 写真の選び方、合格条件、記録項目 |
 | 変更を公開・保守する | [開発・運用設計](specifications/lifecycle.md) | 自動化の範囲、公開判断、問題発生時の対応 |

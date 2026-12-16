@@ -4,7 +4,8 @@ import Foundation
 extension Simulation {
     public mutating func step() {
         tick += 1
-        impact = false
+        impact = pendingImpact == true
+        pendingImpact = nil
         let ground = floors
         for i in actors.indices where !actors[i].kind.person && actors[i].kind.loose {
             var a = actors[i]
@@ -37,7 +38,7 @@ extension Simulation {
             }
             actors[i] = a
         }
-        spreadOut(on: ground)
+        spreadOut(on: ground, maxShift: 2)
         for i in actors.indices where actors[i].carriedBy != nil {
             if let owner = actors.first(where: { $0.id == actors[i].carriedBy }) {
                 actors[i].position = owner.position.offset(owner.facing * 22, -9)
@@ -47,7 +48,7 @@ extension Simulation {
 
     // Reserve a little space on either side of each person. Compress only when
     // the whole group cannot fit, and keep the boots on the original contour.
-    private mutating func spreadOut(on ground: [Ridge]) {
+    mutating func spreadOut(on ground: [Ridge], maxShift: Double = .infinity) {
         let people = actors.indices.filter { actors[$0].kind.person && actors[$0].floor != nil }
         guard people.count > 1 else { return }
         let groups = Dictionary(grouping: people, by: { actors[$0].floor! })
@@ -60,7 +61,7 @@ extension Simulation {
                 let x = actors[i].position.x
                 let upper = r.right - gap * Double(order.count - 1 - rank)
                 let desired = x.bounded(lower, upper)
-                let correction = (desired - x).bounded(-2, 2)
+                let correction = (desired - x).bounded(-maxShift, maxShift)
                 if abs(correction) > 0.01 { actors[i].position = r.at(x + correction) }
                 lower = desired + gap
             }
@@ -83,9 +84,9 @@ extension Simulation {
         a.angle += a.velocity.x * Self.dt / (a.kind.person ? 38 : 15)
         if let foot = ground.landing(from: old, to: a.position) {
             let speed = a.velocity
-            a.land(foot)
+            a.land(foot, continuing: true)
             if let pad = actors.firstIndex(where: {
-                $0.kind == .spring && $0.position.distance(to: foot.point) < 27
+                $0.kind == .spring && $0.floor == foot.index && $0.position.distance(to: foot.point) < 27
             }) {
                 bounce(&a, pad)
             } else if a.kind.loose {
@@ -107,7 +108,7 @@ extension Simulation {
                     a.action = .wave; a.wait = 0.34
                 }
             }
-        } else if a.position.y > size.height + 80 {
+        } else if a.position.y > size.height {
             a.land(ground.nearest(old)!)
             a.effect = 0.5
         }
@@ -137,12 +138,12 @@ extension Simulation {
             a.target =
                 available.first(where: { $0.kind == preferred })?.id
                 ?? available[Int(random() * Double(available.count))].id
-        } else if dice < 0.70 {
+        } else if dice < (available.isEmpty ? 0.28 : 0.70) {
             a.lastTarget = nil
             a.action = a.kind == .green || random() < 0.35 ? .sleep : .wave
             a.wait = 0.7 + random() * 1.9
-        } else if dice < 0.76 && a.cooldown == 0 {
-            a.launch(CGPoint(x: a.facing * 95, y: -225)); a.cooldown = 1.2
+        } else if dice < (available.isEmpty ? 0.40 : 0.76) && a.cooldown == 0 {
+            hop(&a, along: path, speed: 95, lift: 225)
         } else if a.kind == .yellow,
             let other = actors.first(where: { $0.kind.person && $0.id != a.id && $0.action == .sleep })
         {
@@ -153,11 +154,40 @@ extension Simulation {
         }
     }
 
+    // A spontaneous hop needs room to land. User throws and trampolines stay unrestricted.
+    private mutating func hop(
+        _ a: inout Actor, along path: Ridge, speed: Double, lift: Double, passing: Bool = false
+    ) {
+        let room = a.facing > 0 ? path.right - a.position.x : a.position.x - path.left
+        let flight = 2 * lift / Self.gravity
+        let travel = min(speed * flight, max(0, room - 5))
+        let landing = path.at(a.position.x + a.facing * travel)
+        let safe =
+            abs(landing.y - a.position.y) <= 12
+            && a.position.y > lift * lift / (2 * Self.gravity) + a.kind.height
+        if passing && (!safe || travel < 70) {
+            makeWay(&a, on: path)
+            return
+        }
+        a.launch(CGPoint(x: safe ? a.facing * travel / flight : 0, y: -lift), continuing: true)
+        a.cooldown = 1.3
+    }
+
+    private mutating func makeWay(_ a: inout Actor, on path: Ridge) {
+        a.action = .wave
+        a.wait = 0.45 + random() * 0.6
+        a.lastTarget = a.target
+        a.goal = path.at(a.position.x - a.facing * 55)
+        a.target = nil
+    }
+
     private mutating func walk(_ a: inout Actor, on f: Int, _ ground: [Ridge]) {
         let path = ground[f]
         if a.target == nil && a.goal == nil { choose(&a, on: path) }
         guard a.floor != nil, a.wait <= 0 else { return }
-        let item = actors.firstIndex { $0.id == a.target && $0.carriedBy == nil }
+        let item = actors.firstIndex {
+            $0.id == a.target && $0.carriedBy == nil && $0.action != .dangling
+        }
         guard let point = item.map({ actors[$0].position }) ?? a.goal, let destination = ground.nearest(point)
         else {
             a.target = nil; a.wait = 0.25; return
@@ -173,17 +203,28 @@ extension Simulation {
                 if leg.start.distance(to: leg.end) < 4 {
                     a.floor = leg.index; a.position = leg.end
                 } else {
-                    let duration = 0.52
+                    // Land just past the lip. Gravity is applied before each position update.
+                    let landing = ground[leg.index].at(
+                        leg.end.x + (leg.end.x > leg.start.x ? 3 : -3))
+                    func timeFromCeiling(_ y: Double) -> Double {
+                        sqrt(2 * max(0, y - a.kind.height) / Self.gravity)
+                    }
+                    let clearance = timeFromCeiling(a.position.y) + timeFromCeiling(landing.y)
+                    let duration = (clearance / Self.dt).rounded(.down).bounded(1, 32) * Self.dt
                     let speed = CGPoint(
-                        x: (leg.end.x - a.position.x) / duration,
-                        y: (leg.end.y - a.position.y) / duration - Self.gravity * duration / 2)
-                    a.launch(speed)
+                        x: (landing.x - a.position.x) / duration,
+                        y: (landing.y - a.position.y) / duration - Self.gravity * (duration + Self.dt) / 2)
+                    a.launch(speed, continuing: true)
                 }
                 return
             }
         } else {
             next = destination.point
             if abs(a.position.x - next.x) < 5 {
+                if let item, actors[item].action == .air {
+                    a.action = .idle
+                    return
+                }
                 a.goal = nil; a.lastTarget = a.target; a.target = nil; a.wait = 0.32; a.action = .idle
                 if let item { use(&a, item) }
                 return
@@ -202,29 +243,24 @@ extension Simulation {
             a.target = nil; a.goal = path.at(a.position.x - a.facing * 70)
             return
         }
-        if a.cooldown == 0 {
-            if let pad = actors.firstIndex(where: {
-                $0.kind == .spring && $0.position.distance(to: candidate) < 16
-            }) {
-                bounce(&a, pad); return
+        if a.cooldown == 0,
+            let pad = actors.firstIndex(where: {
+                $0.kind == .spring && $0.floor == f && $0.position.distance(to: candidate) < 16
+            })
+        {
+            bounce(&a, pad); return
+        }
+        if let other = actors.first(where: {
+            $0.kind.person && $0.floor == f && $0.id != a.id
+                && ($0.position.x - a.position.x) * a.facing > 0 && abs($0.position.x - candidate.x) < 41
+        }) {
+            if a.cooldown > 0 || other.position.distance(to: next) < 35 {
+                makeWay(&a, on: path)
+                return
             }
-            if let other = actors.first(where: {
-                $0.kind.person && $0.floor == f && $0.id != a.id
-                    && ($0.position.x - a.position.x) * a.facing > 0 && abs($0.position.x - candidate.x) < 41
-            }) {
-                if other.position.distance(to: next) < 35 {
-                    a.action = .wave
-                    a.wait = 0.45 + random() * 0.6
-                    a.lastTarget = a.target
-                    a.goal = path.at(a.position.x - a.facing * 55)
-                    a.target = nil
-                    return
-                }
-                if other.action != .walk || other.id < a.id {
-                    a.launch(CGPoint(x: a.facing * 130, y: -280))
-                    a.cooldown = 1.3
-                    return
-                }
+            if other.action != .walk || other.id < a.id {
+                hop(&a, along: path, speed: 130, lift: 280, passing: true)
+                return
             }
         }
         a.position = candidate; a.action = .walk

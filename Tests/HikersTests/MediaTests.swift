@@ -31,7 +31,8 @@ private func jpeg(_ image: CGImage, orientation: Int = 1) throws -> Data {
 }
 
 private func rgb(_ image: CGImage) throws -> [UInt8] {
-    let width = 80, height = 72
+    // Decode at the native size to avoid comparing different thumbnail filters.
+    let width = image.width, height = image.height
     let ctx = try #require(
         CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -43,6 +44,7 @@ private func rgb(_ image: CGImage) throws -> [UInt8] {
 }
 
 private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
+    try #require(a.width == b.width && a.height == b.height)
     let x = try rgb(a), y = try rgb(b)
     let total = zip(x, y).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
     return Double(total) / Double(x.count)
@@ -130,7 +132,8 @@ func movieRoundTrip(sound: Bool) async throws {
     for frame in [0, frames.count / 2, frames.count - 1] {
         let decoded = try await generator.image(at: CMTime(value: Int64(frame), timescale: 30)).image
         let expected = try #require(scene.bitmap(frame: frames[frame], width: 184, height: 400))
-        #expect(try difference(decoded, expected) < 8)
+        let error = try difference(decoded, expected)
+        #expect(error < 8)
     }
 }
 
@@ -224,4 +227,50 @@ func movieRoundTrip(sound: Bool) async throws {
     c.fill(CGRect(x: 0, y: 0, width: 180, height: 90))
     let image = try #require(c.makeImage())
     #expect(Photo.contrastRidge(image)?.paths(aspect: 1).count == 1)
+}
+
+@Test func invalidSavedIdentitiesAndUnfinishedDragsAreRejected() throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    try store.write(World(sample: .flan))
+    let data = try Data(contentsOf: store.manifest)
+    let original = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for fault in ["duplicate", "drag", "serial", "tick"] {
+        var state = original
+        var game = try #require(state["game"] as? [String: Any])
+        var actors = try #require(game["actors"] as? [[String: Any]])
+        switch fault {
+        case "duplicate": actors[1]["id"] = actors[0]["id"]
+        case "drag": actors[0]["action"] = "dangling"
+        case "serial": game["serial"] = 0
+        default: game["tick"] = Int.max
+        }
+        game["actors"] = actors
+        state["game"] = game
+        try JSONSerialization.data(withJSONObject: state).write(to: store.manifest)
+        #expect(throws: MediaError.photo) { try store.read() }
+    }
+}
+
+@Test func aSelectedFrameSurvivesLaterDeletionAndReducedMotion() async throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var world = Simulation(sample: .dogs, seed: 17)
+    world.grab(world.actors.last!.id)
+    world.drag(to: CGPoint(x: 180, y: 200), velocity: CGPoint(x: 420, y: 0))
+    let selected = Frame(world)
+    for actor in world.actors { world.remove(actor.id) }
+    let last = Frame(world)
+    let renderer = SceneRenderer(Artwork.background(.dogs), reduceMotion: true)
+    let file = dir.appendingPathComponent("frame.jpg")
+    try await Export(renderer, frames: [selected, last], maximumSide: 600).write(.photo, to: file, frame: 0)
+    let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+    let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let expected = try #require(
+        renderer.bitmap(frame: selected, width: decoded.width, height: decoded.height))
+    let later = try #require(renderer.bitmap(frame: last, width: decoded.width, height: decoded.height))
+    let error = try difference(decoded, expected)
+    #expect(error < 4)
+    #expect(try difference(decoded, later) > error + 1)
 }

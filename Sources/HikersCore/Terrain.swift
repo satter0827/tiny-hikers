@@ -10,7 +10,7 @@ extension BinaryFloatingPoint {
     public func bounded(_ low: Self, _ high: Self) -> Self { max(low, min(high, self)) }
 }
 
-/// World units are isotropic. The shorter side of every photograph is 400 units.
+/// Input coordinates are isotropic. Each playable ridge runs left to right.
 public struct Ridge: Codable, Equatable, Sendable {
     public let points: [CGPoint]
     public var left: Double { points[0].x }
@@ -41,6 +41,11 @@ public struct Ridge: Codable, Equatable, Sendable {
     public func slope(_ x: Double) -> Double {
         let a = at(x - 6), b = at(x + 6)
         return (b.y - a.y) / (b.x - a.x)
+    }
+
+    func scaled(by factor: Double) -> Ridge {
+        // A uniform enlargement preserves the order and minimum length.
+        Ridge(points.map { CGPoint(x: $0.x * factor, y: $0.y * factor) })!
     }
 }
 
@@ -115,19 +120,23 @@ public enum Backdrop: String, Codable, Sendable, CaseIterable {
 }
 
 public enum Terrain {
-    public static func size(aspect: Double) -> CGSize {
-        CGSize(width: max(400, 400 * aspect), height: max(400, 400 / aspect))
+    public static let baseSide = 400.0
+    static let headroom = Kind.red.height + 8
+    static let minimumTop = headroom / 2
+    public static func size(aspect: Double, shortSide: Double = baseSide) -> CGSize {
+        CGSize(width: max(shortSide, shortSide * aspect), height: max(shortSide, shortSide / aspect))
     }
     public static func confined(_ p: CGPoint, in size: CGSize) -> CGPoint {
-        CGPoint(x: p.x.bounded(26, size.width - 26), y: p.y.bounded(74, size.height - 10))
+        CGPoint(x: p.x.bounded(26, size.width - 26), y: p.y.bounded(headroom, size.height - 10))
     }
-    public static func bridge(_ a: CGPoint, _ b: CGPoint) -> Ridge? {
+    public static func bridge(_ a: CGPoint, _ b: CGPoint, height: Double = .infinity) -> Ridge? {
         let dx = abs(b.x - a.x)
         guard dx >= 48, abs(b.y - a.y) < dx * 0.85 else { return nil }
+        let sag = min(24, dx * 0.12, max(0, height - 10 - max(a.y, b.y)))
         return Ridge(
             (0...20).map { i in
                 let t = Double(i) / 20
-                return a.offset((b.x - a.x) * t, (b.y - a.y) * t + min(24, dx * 0.12) * 4 * t * (1 - t))
+                return a.offset((b.x - a.x) * t, (b.y - a.y) * t + sag * 4 * t * (1 - t))
             })
     }
 }
@@ -164,7 +173,7 @@ public struct Subjects: Sendable {
                 let label = labels[y * width + x]
                 guard label != 0, found.insert(label).inserted else { continue }
                 let v = Double(y) * size.height / Double(height)
-                guard v >= 74, v <= size.height - 10 else { continue }
+                guard v >= Terrain.minimumTop, v <= size.height - 10 else { continue }
                 if let last = rows[label]?.last, u - last.x > 1.5 * dx || abs(last.y - v) > 40 {
                     finish(label)
                 }

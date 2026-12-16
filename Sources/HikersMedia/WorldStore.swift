@@ -45,14 +45,7 @@ public struct WorldStore: Sendable {
     public func read() throws -> World {
         let state = try JSONDecoder().decode(World.State.self, from: Data(contentsOf: manifest))
         let game = state.game
-        let floors = game.floors
-        guard !game.paths.isEmpty, game.grabbed == nil, game.tick >= 0,
-            floors.allSatisfy({ Ridge($0.points) == $0 }),
-            game.actors.allSatisfy({ a in
-                a.id > 0 && (a.floor.map { floors.indices.contains($0) } ?? true)
-                    && (a.kind == .bridge) == (a.span != nil)
-            })
-        else { throw MediaError.photo }
+        guard game.isRestorable else { throw MediaError.photo }
         let image: CGImage
         if let sample = state.sample {
             image = Artwork.background(sample)
@@ -62,7 +55,11 @@ public struct WorldStore: Sendable {
             else { throw MediaError.photo }
             image = decoded
         }
-        guard Terrain.size(aspect: Double(image.width) / Double(image.height)) == game.size else {
+        let shortSide = min(game.size.width, game.size.height)
+        guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
+            Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
+                == game.size
+        else {
             throw MediaError.photo
         }
         return World(state: state, image: image)

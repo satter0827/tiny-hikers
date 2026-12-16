@@ -161,3 +161,129 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
     for _ in 0..<80 { g.step(); if g.actors.first?.floor == 1 { reached = true } }
     #expect(reached)
 }
+
+@Test func foodInTheHandOrInFlightIsOutOfReach() throws {
+    var g = Simulation(paths: [flat], aspect: 1, seed: 3)
+    g.add(.green, at: center)
+    let idResult = g.add(.rice, at: center)
+    let id = try #require(idResult)
+    g.grab(id)
+    g.drag(to: center.offset(0, -130), velocity: .zero)
+    for _ in 0..<12 { g.step() }
+    #expect(g.actors[1].action == .dangling)
+    #expect(g.actors[1].position == center.offset(0, -130))
+    #expect(g.actors[1].carriedBy == nil)
+    g.release()
+    g.actors[0].land(Ground(index: 0, point: center))
+    g.tap(id)
+    g.step()
+    #expect(g.actors[1].carriedBy == nil)
+    #expect(g.actors[1].velocity.y < 0)
+}
+
+@Test func walkersKeepTheirDestinationAcrossGaps() {
+    let paths = [30.0, 155, 280].map { x in
+        Ridge([CGPoint(x: x, y: 220), CGPoint(x: x + 85, y: 220)])!
+    }
+    var g = Simulation(paths: paths, aspect: 1, seed: 17)
+    g.add(.red, at: paths[0].at(115))
+    g.add(.tent, at: paths[2].at(340))
+    g.step()
+    #expect(g.actors[0].target == g.actors[1].id)
+    var arrived = false
+    for _ in 0..<240 {
+        g.step()
+        if g.actors[0].floor == 2 && g.actors[0].action == .sleep { arrived = true; break }
+    }
+    #expect(arrived)
+}
+
+@Test func puttingAwayFromADragRestoresTheOriginalLocation() throws {
+    var g = Simulation(paths: [flat], aspect: 1, seed: 1)
+    let idResult = g.add(.tent, at: flat.at(85))
+    let id = try #require(idResult)
+    g.grab(id)
+    g.drag(to: CGPoint(x: 300, y: 385), velocity: .zero)
+    let removedResult = g.remove(id)
+    let removed = try #require(removedResult)
+    let didRestore = g.restore(removed)
+    #expect(didRestore)
+    #expect(g.actors.first?.position == flat.at(85))
+}
+
+@Test func bridgesAndWalkersStayWithinThePhoto() throws {
+    let low = Ridge([CGPoint(x: 30, y: 390), CGPoint(x: 370, y: 390)])!
+    var g = Simulation(paths: [low], aspect: 1, seed: 3)
+    let idResult = g.addBridge(from: low.at(50), to: low.at(350))
+    let id = try #require(idResult)
+    let span = try #require(g.actors.first { $0.id == id }?.span)
+    #expect(span.points.allSatisfy { $0.y <= g.size.height - 8 })
+}
+
+@Test func aFallingHikerReturnsBeforeLeavingTheFrame() {
+    let ledge = Ridge([CGPoint(x: 30, y: 220), CGPoint(x: 118, y: 220)])!
+    var g = Simulation(paths: [ledge], aspect: 1, seed: 8)
+    g.add(.red, at: ledge.at(110))
+    g.actors[0].launch(CGPoint(x: 140, y: -100))
+    var lowest = 0.0
+    for _ in 0..<75 {
+        g.step()
+        lowest = max(lowest, g.actors[0].position.y)
+    }
+    #expect(lowest <= g.size.height)
+}
+
+@Test func dragAndUndoRebuildsBridgeAtItsOriginalAnchors() throws {
+    var g = Simulation(sample: .dogs)
+    let bridge = try #require(g.actors.first(where: { $0.kind == .bridge }))
+    g.grab(bridge.id)
+    g.drag(to: CGPoint(x: 60, y: 770), velocity: .zero)
+    let removed = g.remove(bridge.id)
+    let saved = try #require(removed)
+    let restored = g.restore(saved)
+    #expect(restored)
+    #expect(g.actors.last == bridge)
+}
+
+@Test func aNewPhotoStartsWithMovementWithoutEquipment() {
+    let team = Simulation(sample: .cat, seed: 2)
+    for seed in 1...16 {
+        var game = Simulation(paths: [flat], aspect: 1, seed: UInt64(seed))
+        game.moveTeam(from: team)
+        let start = game.actors.map(\.position)
+        for _ in 0..<30 { game.step() }
+        let moving = zip(start, game.actors).contains { $0.distance(to: $1.position) > 5 }
+        #expect(moving)
+    }
+}
+
+@Test func autonomousHopsOnAShortLedgeDoNotFallThroughThePhoto() {
+    let ledge = Ridge([CGPoint(x: 175, y: 125), CGPoint(x: 225, y: 125)])!
+    var g = Simulation(paths: [ledge], aspect: 1, seed: 3)
+    g.add(.green, at: ledge.at(200))
+    var lowest = 0.0
+    for _ in 0..<3600 { g.step(); lowest = max(lowest, g.actors[0].position.y) }
+    #expect(lowest <= 126)
+}
+
+@Test func crossingNearTheTopStillReachesTheOtherSide() {
+    let a = Ridge([CGPoint(x: 30, y: 80), CGPoint(x: 140, y: 80)])!
+    let b = Ridge([CGPoint(x: 200, y: 80), CGPoint(x: 370, y: 80)])!
+    var g = Simulation(paths: [a, b], aspect: 1, seed: 3)
+    g.add(.red, at: a.at(138))
+    g.call(to: b.at(250))
+    for _ in 0..<45 { g.step() }
+    #expect(g.actors[0].floor == 1)
+}
+
+@Test func editingAndGatheringSeparateWalkersEvenWhilePaused() {
+    var game = Simulation(paths: [flat], aspect: 1, seed: 21)
+    for x in [50.0, 100, 150] { game.add(.yellow, at: flat.at(x)) }
+    let new = Ridge([CGPoint(x: 220, y: 190), CGPoint(x: 350, y: 190)])!
+    game.edit([new])
+    let afterEdit = game.actors.map(\.position.x).sorted()
+    #expect(zip(afterEdit, afterEdit.dropFirst()).allSatisfy { $1 - $0 >= 39 })
+    game.call(to: new.at(new.right), all: true)
+    let gathered = game.actors.map(\.position.x).sorted()
+    #expect(zip(gathered, gathered.dropFirst()).allSatisfy { $1 - $0 >= 39 })
+}

@@ -55,17 +55,46 @@ public struct Simulation: Codable, Sendable {
     public internal(set) var actors: [Actor] = []
     public internal(set) var tick = 0
     public internal(set) var impact = false
+    var pendingImpact: Bool?
     private var serial = 0
     private var seed: UInt64
     private var held: [Int] = []
+    private var pickup: Actor?
     private var dragSpeed = CGPoint.zero
     public var grabbed: Int? { held.first }
     public var obstacle: CGPoint?
     public var floors: [Ridge] { paths + actors.compactMap(\.span) }
     public var population: Int { actors.filter(\.kind.person).count }
 
+    package var isRestorable: Bool {
+        let ids = Set(actors.map(\.id))
+        let ground = floors
+        // Decoding bypasses the checks in add, grab and Ridge.init.
+        guard size.width > 0, size.height > 0, !paths.isEmpty, held.isEmpty, pickup == nil,
+            population <= Self.peopleLimit, actors.count - population <= Self.itemLimit,
+            ids.count == actors.count, serial >= 0, serial <= Int32.max,
+            tick >= 0, tick < Int.max / 2,
+            ground.allSatisfy({ ridge in
+                Ridge(ridge.points) == ridge
+                    && ridge.points.allSatisfy {
+                        (0...size.width).contains($0.x) && (0...size.height).contains($0.y)
+                    }
+            })
+        else { return false }
+        return actors.allSatisfy { a in
+            a.id > 0 && a.id <= serial && a.action != .dangling
+                && (a.floor.map { ground.indices.contains($0) } ?? true)
+                && (a.kind == .bridge) == (a.span != nil)
+                && (a.carriedBy.map { ids.contains($0) && $0 != a.id } ?? true)
+        }
+    }
+
     public init(paths: [Ridge], aspect: Double, seed: UInt64 = .random(in: 1...UInt64.max)) {
-        self.paths = paths; size = Terrain.size(aspect: aspect); self.seed = seed
+        let top = paths.lazy.flatMap(\.points).map { Double($0.y) }.min() ?? Terrain.headroom
+        let scale = Terrain.headroom / top.bounded(Terrain.minimumTop, Terrain.headroom)
+        self.paths = scale == 1 ? paths : paths.map { $0.scaled(by: scale) }
+        size = Terrain.size(aspect: aspect, shortSide: Terrain.baseSide * scale)
+        self.seed = seed
     }
 
     public init(sample: Backdrop, seed: UInt64 = .random(in: 1...UInt64.max)) {
@@ -130,7 +159,7 @@ public struct Simulation: Codable, Sendable {
 
     @discardableResult public mutating func addBridge(from: CGPoint, to: CGPoint) -> Int? {
         guard canAdd(.bridge), let a = paths.nearest(from), let b = paths.nearest(to),
-            let span = Terrain.bridge(a.point, b.point)
+            let span = Terrain.bridge(a.point, b.point, height: size.height)
         else { return nil }
         serial += 1
         let middle = span.at((span.left + span.right) / 2)
@@ -147,11 +176,16 @@ public struct Simulation: Codable, Sendable {
             let path = i % paths.count
             let r = paths[path]
             let fraction = Double(i / paths.count + 1) / Double((team.count - 1 - path) / paths.count + 2)
-            actors.append(
-                Actor(
-                    id: member.id, kind: member.kind, pace: member.pace,
-                    position: r.at(r.left + r.width * fraction), floor: path))
+            var walker = Actor(
+                id: member.id, kind: member.kind, pace: member.pace,
+                position: r.at(r.left + r.width * fraction), floor: path)
+            if i == 0 {
+                let direction = fraction < 0.5 || random() < 0.5 ? -1.0 : 1.0
+                walker.goal = r.at(walker.position.x + direction * (40 + 60 * random()))
+            }
+            actors.append(walker)
         }
+        spreadOut(on: paths)
     }
 
     public mutating func edit(_ lines: [Ridge]) {
@@ -163,6 +197,7 @@ public struct Simulation: Codable, Sendable {
             let ground = paths.nearest(actors[i].position)!
             actors[i].land(ground)
         }
+        spreadOut(on: paths)
     }
 
     public func hit(at p: CGPoint, radius: Double) -> Int? {
@@ -179,7 +214,13 @@ public struct Simulation: Codable, Sendable {
 
     @discardableResult public mutating func remove(_ id: Int) -> Actor? {
         guard let index = actors.firstIndex(where: { $0.id == id }) else { return nil }
-        if held.contains(id) { release() }
+        if held.first == id, let pickup {
+            actors[index] = pickup
+            held.removeFirst()
+            release()
+        } else if held.contains(id) {
+            release()
+        }
         let removed = actors.remove(at: index)
         let floor = paths.count + actors.prefix(index).compactMap(\.span).count
         for i in actors.indices {
@@ -219,6 +260,7 @@ public struct Simulation: Codable, Sendable {
             }
             actors[i].goal = foot.point; actors[i].target = nil; actors[i].wait = 0; actors[i].effect = 0.36
         }
+        if all { spreadOut(on: floors) }
     }
 
     mutating func attract(id: Int) {
@@ -229,7 +271,7 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func tap(_ id: Int) {
         guard let i = actors.firstIndex(where: { $0.id == id }) else { return }
-        impact = true
+        pendingImpact = true
         let dice = random()
         if actors[i].kind.person {
             if dice < 0.55 {
@@ -248,7 +290,7 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func grab(_ id: Int) {
         guard let a = actors.first(where: { $0.id == id }) else { return }
-        held = [id]; dragSpeed = .zero
+        held = [id]; pickup = a; dragSpeed = .zero
         if a.kind.person {
             let nearby = actors.filter {
                 $0.kind.person && $0.id != id && $0.position.distance(to: a.position) < 105
@@ -267,7 +309,7 @@ public struct Simulation: Codable, Sendable {
                 actors[i].launch(CGPoint(x: dragSpeed.x * 0.32, y: -220))
             }
             held = Array(held.prefix(1))
-            impact = true
+            pendingImpact = true
         }
         dragSpeed = velocity
         var anchor = Terrain.confined(p, in: size)
@@ -284,13 +326,13 @@ public struct Simulation: Codable, Sendable {
 
     public mutating func release(velocity: CGPoint = .zero) {
         obstacle = nil
-        defer { held = []; dragSpeed = .zero }
+        defer { held = []; pickup = nil; dragSpeed = .zero }
         for i in actors.indices where held.contains(actors[i].id) {
             let a = actors[i]
             if let span = a.span {
                 if let start = paths.nearest(a.position.offset(-span.width / 2, 0)),
                     let end = paths.nearest(a.position.offset(span.width / 2, 0)),
-                    let new = Terrain.bridge(start.point, end.point)
+                    let new = Terrain.bridge(start.point, end.point, height: size.height)
                 {
                     actors[i].span = new
                     let index = paths.count + actors.prefix(i).compactMap(\.span).count
@@ -316,12 +358,14 @@ public struct Simulation: Codable, Sendable {
 }
 
 extension Actor {
-    mutating func land(_ foot: Ground) {
+    mutating func land(_ foot: Ground, continuing: Bool = false) {
         position = foot.point; floor = foot.index; velocity = .zero; angle = 0; action = .idle
-        carriedBy = nil; wait = 0; goal = nil; target = nil
+        carriedBy = nil; wait = 0
+        if !continuing { goal = nil; target = nil }
     }
-    mutating func launch(_ speed: CGPoint) {
-        velocity = speed; floor = nil; action = .air; carriedBy = nil; target = nil; goal = nil; wait = 0;
+    mutating func launch(_ speed: CGPoint, continuing: Bool = false) {
+        velocity = speed; floor = nil; action = .air; carriedBy = nil; wait = 0
+        if !continuing { goal = nil; target = nil }
         effect = 0.32
     }
 }

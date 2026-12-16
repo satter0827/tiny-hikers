@@ -4,10 +4,10 @@ import HikersCore
 
 public struct SceneRenderer: Sendable {
     public let background: CGImage
-    public let size: CGSize
-    public init(_ image: CGImage) {
+    private let reduceMotion: Bool
+    public init(_ image: CGImage, reduceMotion: Bool = false) {
         background = image
-        size = Terrain.size(aspect: Double(image.width) / Double(image.height))
+        self.reduceMotion = reduceMotion
     }
 
     public func bitmap(frame: Frame, width: Int, height: Int) -> CGImage? {
@@ -22,13 +22,14 @@ public struct SceneRenderer: Sendable {
     }
 
     public func draw(frame: Frame, in c: CGContext, size output: CGSize) {
+        let size = frame.size
         c.saveGState()
         c.scaleBy(x: output.width / size.width, y: output.height / size.height)
         c.saveGState()
         c.translateBy(x: 0, y: size.height); c.scaleBy(x: 1, y: -1)
         c.draw(background, in: CGRect(origin: .zero, size: size))
         c.restoreGState()
-        Self.sprites(frame, in: c)
+        Self.sprites(frame, in: c, reduceMotion: reduceMotion)
         c.restoreGState()
     }
 
@@ -38,11 +39,8 @@ public struct SceneRenderer: Sendable {
         c.setShouldAntialias(false)
         // The bridge deck follows the very same curve as a walker's boots.
         for a in frame.actors where a.span != nil {
-            if a.action == .dangling {
-                draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
-            } else if let span = a.span {
-                bridge(span, in: c)
-            }
+            if let span = a.span { bridge(span, in: c) }
+            if a.action == .dangling { draw(a, tick: frame.tick, in: c, quiet: reduceMotion) }
         }
         for a in frame.actors where !a.kind.person && a.kind != .bridge && a.carriedBy == nil {
             draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
@@ -58,7 +56,6 @@ public struct SceneRenderer: Sendable {
         let phase = Double(tick + a.id * 31) / Double(Simulation.frequency)
         var pose = 0, h = a.kind.height
         var angle = quiet ? 0 : a.angle
-        var lift = 0.0
         switch a.action {
         case .walk:
             let stride = phase * a.pace / 21
@@ -72,7 +69,7 @@ public struct SceneRenderer: Sendable {
         case .sleep, .snack: pose = 3; h *= 0.78
         case .wave:
             pose = Int(phase * 5) % 2 == 0 ? 2 : 0
-            if !quiet { lift = abs(sin(phase * 9)) * 7 }
+            if !quiet { h += sin(phase * 9) * 2 }
         case .idle:
             if a.kind.person && !quiet { h += sin(phase * 4) * 1.4 }
         }
@@ -96,7 +93,7 @@ public struct SceneRenderer: Sendable {
                 c.strokePath()
             }
         }
-        c.translateBy(x: 0, y: -lift - h / 2)
+        c.translateBy(x: 0, y: -h / 2)
         c.rotate(by: angle)
         c.scaleBy(x: a.kind.person ? a.facing : 1, y: -1)
         c.draw(image, in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))

@@ -90,7 +90,7 @@ struct Draft {
 
     init(_ world: World = World(sample: .cat)) { self.world = world }
     var size: CGSize {
-        guard let draft else { return game.size }
+        guard let draft, draft.replacing else { return game.size }
         return Terrain.size(aspect: Double(draft.image.width) / Double(draft.image.height))
     }
     var frame: Frame { reviewing ? clip[index] : Frame(game) }
@@ -139,7 +139,7 @@ struct Draft {
 
     private func replace(_ new: World) {
         resume()
-        world = new
+        world = new; paused = false
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
 
@@ -170,7 +170,7 @@ struct Draft {
     func place(_ kind: Kind, at point: CGPoint? = nil) {
         anchor = nil
         guard game.canAdd(kind) else {
-            feedback = kind.person ? "隊員は12人までです。" : "道具は24個までです。"
+            feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
             return
         }
         if kind == .bridge {

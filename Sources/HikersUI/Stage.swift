@@ -57,17 +57,57 @@ struct Stage: View {
                     }
                 }
             }
-            if !studio.reviewing {
-                input.accessibilityElement(children: .ignore)
-                    .accessibilityLabel(studio.draft == nil ? "写真の遊び場" : "足場を描く")
-                    .accessibilityIdentifier("stage")
-                    .accessibilityAction {
-                        studio.game.call(
-                            to: field.point(CGPoint(x: field.rect.midX, y: field.rect.midY)), all: true)
-                    }
-            }
+            if !studio.reviewing { controls }
         }.clipped()
             .onDisappear { cancel() }
+    }
+
+    @ViewBuilder private var controls: some View {
+        let surface = input.accessibilityElement(children: .ignore).accessibilityIdentifier("stage")
+        if let draft = studio.draft {
+            surface.accessibilityLabel("足場を描く")
+                .accessibilityValue("足場\(draft.paths.count)本")
+                .accessibilityActions {
+                    Button("写真の中央に足場を追加") {
+                        let size = field.size
+                        studio.draft?.stroke = [0.15, 0.85].map {
+                            CGPoint(x: size.width * $0, y: size.height / 2)
+                        }
+                        studio.draft?.erase = false
+                        studio.draft?.finish()
+                    }
+                    ForEach(draft.paths.indices, id: \.self) { i in
+                        Button("足場\(i+1)を消す") {
+                            if studio.draft?.paths.indices.contains(i) == true {
+                                studio.draft?.paths.remove(at: i)
+                            }
+                        }
+                    }
+                }
+        } else if building {
+            surface.accessibilityLabel(studio.anchor == nil ? "橋の始点" : "橋の終点")
+                .accessibilityActions {
+                    ForEach(studio.game.paths.indices, id: \.self) { i in
+                        let ridge = studio.game.paths[i]
+                        Button("足場\(i+1)の左端") { bridge(at: ridge.at(ridge.left)) }
+                        Button("足場\(i+1)の右端") { bridge(at: ridge.at(ridge.right)) }
+                    }
+                }
+        } else {
+            let people = studio.game.population
+            surface.accessibilityLabel("写真の遊び場")
+                .accessibilityValue("隊員\(people)人、道具\(studio.game.actors.count - people)個")
+                .accessibilityActions {
+                    ForEach(studio.game.actors) { actor in
+                        Button("\(actor.kind.name)\(actor.id)をタップ") { studio.game.tap(actor.id) }
+                    }
+                }
+        }
+    }
+
+    private func bridge(at point: CGPoint) {
+        studio.bridgePoint(point)
+        if studio.anchor == nil { building = false }
     }
 
     private func trace(_ line: [CGPoint], _ c: inout GraphicsContext, _ color: Color) {
@@ -138,8 +178,7 @@ struct Stage: View {
         if studio.draft != nil { studio.draft?.finish(); return }
         let p = field.point(location)
         if building {
-            studio.bridgePoint(p)
-            if studio.anchor == nil { building = false }
+            bridge(at: p)
         } else if let selected {
             if dragStarted {
                 if location.y >= field.bottom {

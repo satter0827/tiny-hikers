@@ -13,6 +13,7 @@ private let gold = Color(red: 1, green: 0.76, blue: 0.06)
 
 public struct HikersView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var options = false
     @ViewState private var ticker = Timer.publish(
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
@@ -136,13 +137,19 @@ public struct HikersView: View {
         let bar: Double = short ? 54 : 74
         let bottom = area.height - bar - safe
         let inspect = studio.reviewing || studio.draft != nil
-        let viewport =
-            inspect ? CGSize(width: area.width, height: max(1, area.height - safe - 124 - insets.top)) : area
+        // Keep the whole photo clear of controls in overview, editor and capture.
+        // Leave the default portrait samples edge to edge.
+        let inset = inspect || studio.camera.full || studio.world.state.sample == nil || short
+        let side = inset ? max(insets.leading, insets.trailing) : 0
+        let topEdge = inspect ? insets.top : inset ? max(10, insets.top) + 48 : 0
+        let trayHeight: Double = tray == nil ? 0 : short ? 47 : 63
+        let bottomEdge = inspect ? area.height - safe - 124 : inset ? bottom - 26 - trayHeight : area.height
+        let viewport = CGSize(width: max(1, area.width - side * 2), height: max(1, bottomEdge - topEdge))
         let camera =
             inspect
             ? Camera(full: true)
-            : studio.camera.fitted(to: studio.size, in: area, path: studio.game.paths.first)
-        let rect = camera.rect(studio.size, in: viewport).offsetBy(dx: 0, dy: inspect ? insets.top : 0)
+            : studio.camera.fitted(to: studio.size, in: viewport, path: studio.game.paths.first)
+        let rect = camera.rect(studio.size, in: viewport).offsetBy(dx: side, dy: topEdge)
         let field = Field(rect: rect, size: studio.size, bottom: bottom, camera: camera)
         return ZStack {
             if rect.width + 1 < area.width || rect.height + 1 < area.height {
@@ -165,13 +172,17 @@ public struct HikersView: View {
                     if building {
                         Button(studio.anchor == nil ? "橋の始点をタップ　×" : "橋の終点をタップ　×") { dismissTools() }
                             .padding(12).background(ink, in: Capsule()).padding(.bottom, 12)
-                    } else if studio.deleted != nil && studio.game.grabbed == nil {
+                    } else if let deleted = studio.deleted, studio.game.canAdd(deleted.kind),
+                        studio.game.grabbed == nil
+                    {
                         Button {
                             studio.undo()
                         } label: {
-                            Label("元に戻す", systemImage: "arrow.uturn.backward")
+                            Label("元に戻す", systemImage: "arrow.uturn.backward").padding(.horizontal, 12).frame(
+                                minHeight: 44
+                            ).contentShape(Capsule())
                         }
-                        .padding(10).background(ink, in: Capsule()).padding(.bottom, 10)
+                        .background(ink, in: Capsule()).padding(.bottom, 10)
                         .accessibilityIdentifier("undo")
                     }
                     dock(field, bar: bar, side: insets.leading)
@@ -269,7 +280,7 @@ public struct HikersView: View {
                     }.accessibilityIdentifier("edit")
                     option("写真全体を表示", "arrow.down.right.and.arrow.up.left") {
                         studio.camera = Camera(full: true)
-                    }
+                    }.accessibilityIdentifier("overview")
                     option("拡大", "plus.magnifyingglass") {
                         studio.camera = field.camera; studio.camera.full = false;
                         studio.camera.zoom = min(6, field.camera.zoom * 1.5)
@@ -305,7 +316,7 @@ public struct HikersView: View {
     }
 
     private func switchSample(_ sample: Backdrop) {
-        dismissTools(); studio.choose(sample); studio.paused = false
+        dismissTools(); studio.choose(sample)
     }
 
     private func badge(_ name: String) -> some View {
@@ -546,7 +557,7 @@ public struct HikersView: View {
     private func export(_ kind: Output, share: Bool = false) {
         guard studio.reviewing, !busy else { return }
         studio.playing = false
-        let renderer = SceneRenderer(studio.world.image)
+        let renderer = SceneRenderer(studio.world.image, reduceMotion: reduceMotion)
         let frames = studio.clip
         let frame = studio.index
         let effects = audible

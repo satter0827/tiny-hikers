@@ -16,6 +16,8 @@ import XCTest
 
     func testLivePlay() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments.append("-volatile-world")
         app.launch()
@@ -66,6 +68,26 @@ import XCTest
         tap("capture", in: app)
         XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["video"].exists)
+        tap("close", in: app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        tap("menu", in: app)
+        tap("overview", in: app)
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        capture("landscape-overview")
+        tap("tools", in: app)
+        for n in 3...8 {
+            let button = app.buttons["add-\(n)"]
+            XCTAssertTrue(button.isHittable)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        }
+        tap("add-6", in: app)
+        tap("tools", in: app)
+        tap("capture", in: app)
+        capture("landscape-capture")
+        for key in ["play", "close", "photo", "video", "share"] {
+            XCTAssertTrue(app.buttons[key].isHittable, key)
+        }
         tap("close", in: app)
     }
 }
