@@ -5,29 +5,42 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public struct World: Sendable {
+    public enum Background: Sendable {
+        case frame
+        case sample(CGImage)
+        case photo(CGImage)
+    }
+
     public struct State: Codable, Sendable {
         public var game: Simulation
-        public var sound: Bool
-        public let sample: Backdrop?
         public let id: UUID
         public let original: URL?
     }
     public var state: State
-    public let image: CGImage
-
-    public init(sample: Backdrop, sound: Bool = false) {
-        self.state = State(
-            game: Simulation(sample: sample), sound: sound, sample: sample, id: UUID(), original: nil)
-        image = Artwork.background(sample)
+    public let background: Background
+    public var image: CGImage? {
+        switch background {
+        case .frame: nil
+        case .sample(let image), .photo(let image): image
+        }
     }
 
-    public init(image: CGImage, original: URL?, game: Simulation, sound: Bool) {
-        self.image = image
-        state = State(game: game, sound: sound, sample: nil, id: UUID(), original: original)
+    public init() {
+        state = State(game: .onFrame(), id: UUID(), original: nil)
+        background = .frame
+    }
+
+    public init(sample: Backdrop) {
+        state = State(game: Simulation(sample: sample), id: UUID(), original: nil)
+        background = .sample(Artwork.background(sample))
+    }
+
+    public init(image: CGImage, original: URL?, game: Simulation) {
+        self.init(state: State(game: game, id: UUID(), original: original), image: image)
     }
 
     init(state: State, image: CGImage) {
-        self.state = state; self.image = image
+        self.state = state; background = .photo(image)
     }
 }
 
@@ -46,15 +59,9 @@ public struct WorldStore: Sendable {
         let state = try JSONDecoder().decode(World.State.self, from: Data(contentsOf: manifest))
         let game = state.game
         guard game.isRestorable else { throw MediaError.photo }
-        let image: CGImage
-        if let sample = state.sample {
-            image = Artwork.background(sample)
-        } else {
-            guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
-                let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
-            else { throw MediaError.photo }
-            image = decoded
-        }
+        guard let source = CGImageSourceCreateWithURL(file(state.id) as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { throw MediaError.photo }
         let shortSide = min(game.size.width, game.size.height)
         guard (Terrain.baseSide...Terrain.baseSide * 2).contains(shortSide),
             Terrain.size(aspect: Double(image.width) / Double(image.height), shortSide: shortSide)
@@ -66,6 +73,7 @@ public struct WorldStore: Sendable {
     }
 
     public func write(_ world: World) throws {
+        guard case .photo(let image) = world.background else { return }
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var location = directory
@@ -73,22 +81,35 @@ public struct WorldStore: Sendable {
         values.isExcludedFromBackup = true
         try location.setResourceValues(values)
         let url = file(world.state.id)
-        if world.state.sample == nil && !manager.fileExists(atPath: url.path) {
+        if !manager.fileExists(atPath: url.path) {
             let data = NSMutableData()
             guard
                 let target = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
             else { throw MediaError.encode }
-            CGImageDestinationAddImage(target, world.image, nil)
+            CGImageDestinationAddImage(target, image, nil)
             guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
             try (data as Data).write(to: url, options: .atomic)
         }
         var state = world.state
         state.game.release()
         try JSONEncoder().encode(state).write(to: manifest, options: .atomic)
+        // The new photo is committed. Retry any failed cleanup at the next checkpoint.
+        try? removePhotos(except: url)
+    }
+
+    public func clear() throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: directory.path) else { return }
+        if manager.fileExists(atPath: manifest.path) { try manager.removeItem(at: manifest) }
+        try removePhotos(except: nil)
+    }
+
+    private func removePhotos(except url: URL?) throws {
+        let manager = FileManager.default
         for entry in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         where entry.pathExtension == "png"
             && UUID(uuidString: entry.deletingPathExtension().lastPathComponent) != nil
-            && entry.lastPathComponent != url.lastPathComponent
+            && entry.lastPathComponent != url?.lastPathComponent
         {
             try manager.removeItem(at: entry)
         }

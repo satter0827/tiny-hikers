@@ -14,16 +14,83 @@ import XCTest
         add(image)
     }
 
-    func testLivePlay() {
+    private func launch(isolated: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments.append("-volatile-world")
+        if isolated { app.launchEnvironment["TEST_PLAYGROUND"] = UUID().uuidString }
         app.launch()
         XCTAssertTrue(app.buttons["photos"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["フォトコトコ"].exists)
         XCTAssertFalse(app.staticTexts["フォトコトコ - 写真を歩くこびと"].exists)
+        for key in ["team", "tools", "capture", "Cat", "Flan", "Dogs", "back"] {
+            XCTAssertFalse(app.buttons[key].exists, key)
+        }
+        return app
+    }
+
+    func testOpeningAndSamples() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(isolated: true)
+        let frame = app.buttons["photos"]
+        XCTAssertEqual(frame.label, "写真を選ぶ")
+        capture("first-launch")
+        tap("menu", in: app)
+        tap("Dogs", in: app)
+        tap("back", in: app)
+        let captureButton = app.buttons["capture"]
+        XCTAssertTrue(captureButton.waitForNonExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertEqual(frame.label, "写真を選ぶ")
+        capture("first-landscape")
+        // The same touch surface handles the hikers and the inside of the frame.
+        let center = frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(
+            forDuration: 0.15, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
+        XCTAssertEqual(frame.label, "写真を選ぶ")
+        center.tap()
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員3人、道具0個")
+    }
+
+    func testPhotoSurvivesSamplesAndReset() {
+        let app = launch(isolated: true)
+        tap("photos", in: app)
+        tap("team", in: app)
+        tap("add-2", in: app)
+        tap("team", in: app)
+        tap("tools", in: app)
+        tap("add-4", in: app)
+        tap("tools", in: app)
+        capture("personal-photo")
+        tap("menu", in: app)
+        tap("Dogs", in: app)
+        tap("menu", in: app)
+        tap("Cat", in: app)
+        XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["back"].exists)
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "隊員4人、道具1個")
+        tap("menu", in: app)
+        tap("reset", in: app)
+        tap("最初に戻す", in: app)
+        XCTAssertTrue(app.buttons["capture"].waitForNonExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["photos"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["capture"].exists)
+    }
+
+    func testLivePlay() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch()
+        tap("menu", in: app)
+        tap("Cat", in: app)
+        XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 5))
         for key in ["photos", "team", "tools", "capture", "sound", "menu"] {
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.height, 44, key)
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.width, 44, key)

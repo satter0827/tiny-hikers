@@ -67,7 +67,14 @@ struct Draft {
 }
 
 @MainActor @Observable final class Studio {
-    var world: World
+    private let store: WorldStore?
+    private(set) var world: World
+    // Keep just the original session, even when moving between several samples.
+    private var home: (world: World, camera: Camera, paused: Bool, recording: Recording)?
+    var sampling: Bool { home != nil }
+    var onFrame: Bool { world.image == nil && draft == nil }
+    var image: CGImage? { draft?.image ?? world.image }
+    var original: URL? { (home?.world ?? world).state.original }
     var game: Simulation {
         get { world.state.game }
         set { world.state.game = newValue }
@@ -88,7 +95,20 @@ struct Draft {
     private var time: Double?
     private var remainder = 0.0
 
-    init(_ world: World = World(sample: .cat)) { self.world = world }
+    init(store: WorldStore? = nil) {
+        self.store = store
+        world = (try? store?.read()) ?? World()
+    }
+
+    func checkpoint() throws {
+        try store?.write(world)
+    }
+
+    func reset() throws {
+        try store?.clear()
+        home = nil
+        replace(World())
+    }
     var size: CGSize {
         guard let draft, draft.replacing else { return game.size }
         return Terrain.size(aspect: Double(draft.image.width) / Double(draft.image.height))
@@ -115,13 +135,14 @@ struct Draft {
                 index += 1; impact = impact || frame.impact
             } else {
                 game.step()
-                recording.record(game)
+                if world.image != nil { recording.record(game) }
                 impact = impact || game.impact
             }
         }
         return impact
     }
     func capture() {
+        guard !onFrame, draft == nil else { return }
         interrupt(); anchor = nil
         clip = recording.capture(game); index = clip.count - 1
     }
@@ -134,8 +155,27 @@ struct Draft {
     }
 
     func choose(_ sample: Backdrop) {
-        replace(World(sample: sample, sound: world.state.sound))
+        if home == nil {
+            interrupt()
+            do { try checkpoint() } catch {
+                feedback = Self.saveError
+                return
+            }
+            home = (world, camera, paused, recording)
+        }
+        replace(World(sample: sample))
     }
+
+    func goBack() {
+        guard let home else { return }
+        replace(home.world)
+        camera = home.camera
+        paused = home.paused
+        recording = home.recording
+        self.home = nil
+    }
+
+    static let saveError = "遊び場を保存できません。空き容量を確認してください。"
 
     private func replace(_ new: World) {
         resume()
@@ -145,19 +185,26 @@ struct Draft {
 
     func importPhoto(_ image: CGImage, original: URL?, paths: [Ridge]) {
         draft = Draft(image: image, original: original, paths: paths, replacing: true)
-        if !paths.isEmpty { commit() }
+        if !paths.isEmpty { commit(); draft = nil }
     }
     func edit() {
+        guard let image = world.image else { return }
         interrupt(); anchor = nil
-        draft = Draft(image: world.image, original: world.state.original, paths: game.paths, replacing: false)
+        draft = Draft(image: image, original: world.state.original, paths: game.paths, replacing: false)
     }
     func commit() {
         guard let draft, !draft.paths.isEmpty else { return }
         if draft.replacing {
             var next = Simulation(
                 paths: draft.paths, aspect: Double(draft.image.width) / Double(draft.image.height))
-            next.moveTeam(from: game)
-            replace(World(image: draft.image, original: draft.original, game: next, sound: world.state.sound))
+            next.moveTeam(from: home?.world.state.game ?? game)
+            let photo = World(image: draft.image, original: draft.original, game: next)
+            do { try store?.write(photo) } catch {
+                feedback = Self.saveError
+                return
+            }
+            home = nil
+            replace(photo)
         } else {
             if draft.paths != game.paths {
                 game.edit(draft.paths)
@@ -168,6 +215,7 @@ struct Draft {
     }
 
     func place(_ kind: Kind, at point: CGPoint? = nil) {
+        guard !onFrame else { return }
         anchor = nil
         guard game.canAdd(kind) else {
             feedback = kind.person ? "隊員は\(Simulation.peopleLimit)人までです。" : "道具は\(Simulation.itemLimit)個までです。"
@@ -194,6 +242,7 @@ struct Draft {
         }
     }
     func putAway(_ id: Int) {
+        guard !onFrame else { return }
         if let removed = game.remove(id) { deleted = removed }
     }
     func undo() {
