@@ -36,30 +36,20 @@ verify_signature() {
 
 case "$action" in
   release)
-    xcodebuild "$@" -derivedDataPath build/ios -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-    app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app
-    xcrun lipo "$app/TinyHikers" -verify_arch arm64
-    plutil -extract NSPhotoLibraryUsageDescription raw "$app/Info.plist"
-    plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
-    test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "Photokotoko"
-    sh scripts/check-localizations.sh "$app"
-    test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"
-    test -s "$app/Assets.car"
-    plutil -lint "$app/PrivacyInfo.xcprivacy"
-    binary=$(xcrun dwarfdump --uuid "$app/TinyHikers" | awk '/arm64/ {print $2}')
-    symbols=$(xcrun dwarfdump --uuid "$app.dSYM" | awk '/arm64/ {print $2}')
-    test -n "$binary" && test "$binary" = "$symbols" || exit 1
+    xcodebuild "$@" -derivedDataPath .build/derived/release -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+    app=.build/derived/release/Build/Products/Release-iphoneos/TinyHikers.app
+    sh scripts/check-package.sh "$app" "$app.dSYM"
     ;;
   device|device-release)
     : "${DEVICE_ID:?Set DEVICE_ID to the paired iPhone identifier}"
     configuration=Debug
-    output=build/ios
+    output=.build/derived/device
     if [ "$action" = device-release ]; then
       branch=$(git symbolic-ref --short HEAD)
       candidate=$(git rev-parse HEAD)
       verify_candidate
       configuration=Release
-      output=build/device-release
+      output=.build/derived/device-release
     fi
     app="$output/Build/Products/$configuration-iphoneos/TinyHikers.app"
     set -- "$@" -derivedDataPath "$output" -destination "platform=iOS,id=$DEVICE_ID" \

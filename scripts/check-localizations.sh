@@ -16,6 +16,11 @@ test "$(plutil -extract NSLocationDefaultAccuracyReduced raw "$plist")" = true
 check_description "$location_key" "$plist"
 ui="$resources/TinyHikers_HikersUI.bundle"
 if [ -d "$ui/Contents/Resources" ]; then ui="$ui/Contents/Resources"; fi
+cmp Sources/HikersUI/Resources/Publication.json "$ui/Publication.json"
+check_description NSPhotoLibraryUsageDescription "$plist"
+if [ "$resources" = "$(dirname "$plist")" ]; then
+  check_description NSPhotoLibraryAddUsageDescription "$plist"
+fi
 for source in App/*.lproj; do
   language=$(basename "$source")
   info="$resources/$language/InfoPlist.strings"

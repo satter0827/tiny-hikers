@@ -25,6 +25,8 @@ test:
 	bash scripts/test-mac.sh
 
 check: docs lint test mac
+	ruby scripts/version.rb check
+	ruby scripts/test_release.rb
 	ruby scripts/test_verification.rb
 
 mac:
@@ -36,7 +38,7 @@ preview-check:
 	ruby scripts/preview.rb
 
 run: mac
-	open 'build/フォトコトコ.app'
+	open '.build/products/release/フォトコトコ.app'
 
 simulator release device device-release:
 	sh scripts/ios.sh $@
@@ -49,3 +51,13 @@ diagnose:
 
 diagnose-simulator diagnose-device diagnose-test:
 	ruby scripts/diagnose.rb $(@:diagnose-%=%)
+
+.PHONY: prepare-release distribution-check archive
+prepare-release:
+	ruby scripts/version.rb prepare
+
+distribution-check:
+	ruby scripts/distribution.rb
+
+archive:
+	sh scripts/archive.sh
