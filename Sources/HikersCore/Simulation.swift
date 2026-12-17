@@ -296,9 +296,6 @@ public struct Simulation: Codable, Sendable {
         return actor
     }
 
-    public func shadow(below p: CGPoint, for kind: Kind = .red) -> CGPoint? {
-        guide(for: kind, at: p)?.point
-    }
     func throwSpeed(_ v: CGPoint) -> CGPoint {
         CGPoint(x: v.x.bounded(-460, 460), y: v.y.bounded(-610, 500))
     }
@@ -311,7 +308,7 @@ public struct Simulation: Codable, Sendable {
     }
 
     @discardableResult package mutating func addBridge(_ span: Ridge) -> Int? {
-        guard canAdd(.bridge) else { return nil }
+        guard canAdd(.bridge), !overlapsBridge(span) else { return nil }
         serial += 1
         let middle = span.at((span.left + span.right) / 2)
         actors.append(Actor(id: serial, kind: .bridge, pace: 0, position: middle, span: span))
@@ -446,8 +443,14 @@ public struct Simulation: Codable, Sendable {
         actors[i].launch(.zero)
     }
 
-    @discardableResult public mutating func restore(_ actor: Actor) -> Bool {
+    package func canRestore(_ actor: Actor) -> Bool {
         guard canAdd(actor.kind), !actors.contains(where: { $0.id == actor.id }) else { return false }
+        if let span = actor.span { return !overlapsBridge(span) }
+        return true
+    }
+
+    @discardableResult public mutating func restore(_ actor: Actor) -> Bool {
+        guard canRestore(actor) else { return false }
         var copy = actor
         if copy.kind.person,
             let duplicate = actors.firstIndex(where: {
@@ -620,6 +623,7 @@ public struct Simulation: Codable, Sendable {
                 actors[i].turn = cancelled ? 0 : a.turn
             } else if !(0...size.width).contains(a.position.x), exits[a.id] == nil, let pickup {
                 actors[i] = pickup
+                if pickup.kind == .balloon { resumeBalloon(i) }
             } else if a.kind == .rope && (cancelled || ropeAnchor(near: a.position) == nil) {
                 if let pickup { actors[i] = pickup }
                 return false

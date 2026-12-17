@@ -40,7 +40,7 @@ The same hikers follow you. Each photo keeps its paths and toys. Save a replay b
 - **Get to know them.** Look for different decorations and stitching on hats of the same color. Compare a gentle sway with a spin.
 - **Call friends over.** Tap an empty spot to call a nearby hiker. Tap again to invite more. Choose **Gather Round!** in the menu to call the whole group.
 - **Lend a hand.** Press and hold on a path to block the way or in midair to catch a falling hiker.
-- **Pick up and toss.** A short line and a yellow dot show where a hiker or toy will land. Toss one off either side of the screen to put it away. **Undo** brings it back. Toys that fall below the photo disappear. You can add them again from the tray.
+- **Pick up and toss.** A short line and a yellow dot show where a hiker or toy will land. If a hiker can catch a ledge, the dot marks the edge. Toss a hiker or toy off either side of the screen to put it away. Toys that fall below the photo disappear. You can add them again from the tray.
 
 Pick up a hiker hanging from a ledge to rescue them. A friend might help, too. Hikers who fall out of the photo can parachute back or pop out of a tent. You can catch them on the way back.
 
@@ -54,14 +54,14 @@ Open **Toys** and tap an icon or drag it onto the photo. The tray hides while yo
 | Tent | Hikers stroll and nap nearby. Put down a second tent and a hiker who goes inside will come out of a different one. |
 | Ball | Hikers pass the ball between higher and lower paths. A lone hiker rolls the ball and chases it. |
 | Trampoline | Land in the middle to bounce high or near an edge to fly sideways. Even the same spot can give you an extra boost. |
-| Rope Bridge | Drag it over a gap and let go when a yellow line appears. Tap to bridge a gap near the center of the screen. |
+| Rope Bridge | Drag it over a gap and let go when a yellow line appears. If the line stays hidden, zoom out to see both banks and the whole bridge. Tap the bridge in the tray to span a gap near the center of the screen. |
 | Seesaw | A hiker may jump on the other end to launch a friend. |
 | Rope | Pick it up to see the paths. Hang it from a path with room below it. Tap a swinging hiker to let go and fly. |
 | Balloon | One gives a floaty jump, two hold a hiker in the air, and three lift them up. Balloons pop one by one at the top of the photo. Tap one to pop it sooner. |
 
 Drag a rope or balloon to a hiker to hand it over. Tap a hiker holding a balloon to jump without letting go.
 
-You can have up to 12 hikers and 24 toys. Drag one to **Put Away** at the bottom or choose it from **Put Away** in the menu. **Undo** brings back the last one you put away. You can add new friends from **Hikers** even after putting everyone away.
+You can have up to 12 hikers and 24 toys. Drag one to **Put Away** at the bottom or choose it from **Put Away** in the menu. **Undo** brings back the last one you put away. You can restore a bridge only while its gap is clear. You can add new friends from **Hikers** even after putting everyone away.
 
 ## Keep a favorite moment
 

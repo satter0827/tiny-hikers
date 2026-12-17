@@ -4,6 +4,9 @@ enum Possession {
     static let reach = 265.0
     static let passReach = 370.0
     static let catchRadius = 33.0
+    static let lobLift = Kind.red.height
+    static let arcLift = 33.0
+    static let liftPerPoint = 0.06
     static let hand = 46.0
     static let protection = 0.32
     static let windup = 0.62
@@ -99,25 +102,40 @@ extension Simulation {
             let end = friend.center.offset(0, Kind.ball.height / 2)
             let top = min(start.y, end.y)
             guard top > Kind.ball.height + 2 else { continue }
-            // Gravity precedes movement each tick. Solve for a descending arrival at hand height.
-            let apex = max(Kind.ball.height + 1, top - 33 - abs(dx) * 0.06)
-            let duration = sqrt(2 * (start.y - apex) / Self.gravity) + sqrt(2 * (end.y - apex) / Self.gravity)
-            let steps = Int((duration / Self.dt).rounded(.down))
-            guard steps > 0 else { continue }
-            let t = Double(steps) * Self.dt
-            let velocity = CGPoint(
-                x: (end.x - start.x) / t, y: (end.y - start.y) / t - Self.gravity * (t + Self.dt) / 2)
-            var trial = ball
-            trial.position = start
-            trial.launch(velocity)
-            for _ in 0..<steps {
-                let old = trial.position
-                advanceFlight(&trial, balloons: 0)
-                if surface(trial, from: old, on: ground) != nil { break }
-                if trial.velocity.y > 0 && trial.center.distance(to: friend.center) <= Possession.catchRadius
-                {
-                    return Pass(recipient: index, start: start, velocity: velocity, duration: t)
+            let ceiling = Kind.ball.height + 1
+            let normal = top - Possession.arcLift - abs(dx) * Possession.liftPerPoint
+            // A higher arc can clear the thrower's ledge on the way down.
+            for apex in [max(ceiling, normal), max(ceiling, normal - Possession.lobLift)] {
+                if let pass = arc(ball, from: start, to: end, recipient: index, apex: apex, over: ground) {
+                    return pass
                 }
+                if apex == ceiling { break }
+            }
+        }
+        return nil
+    }
+
+    private func arc(
+        _ ball: Actor, from start: CGPoint, to end: CGPoint, recipient index: Int,
+        apex: Double, over ground: [Ridge]
+    ) -> Pass? {
+        // Gravity precedes movement each tick. Solve for a descending arrival at hand height.
+        let duration = sqrt(2 * (start.y - apex) / Self.gravity) + sqrt(2 * (end.y - apex) / Self.gravity)
+        let steps = Int((duration / Self.dt).rounded(.down))
+        guard steps > 0 else { return nil }
+        let t = Double(steps) * Self.dt
+        let velocity = CGPoint(
+            x: (end.x - start.x) / t, y: (end.y - start.y) / t - Self.gravity * (t + Self.dt) / 2)
+        var trial = ball
+        trial.position = start
+        trial.launch(velocity)
+        for _ in 0..<steps {
+            let old = trial.position
+            trial.advanceContactTimers()
+            advanceFlight(&trial, balloons: 0)
+            if surface(trial, from: old, on: ground) != nil { return nil }
+            if trial.velocity.y > 0 && trial.position.distance(to: end) <= Possession.catchRadius {
+                return Pass(recipient: index, start: start, velocity: velocity, duration: t)
             }
         }
         return nil

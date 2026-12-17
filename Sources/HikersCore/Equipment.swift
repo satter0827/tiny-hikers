@@ -73,7 +73,7 @@ extension Simulation {
         }.max { $0.point.y < $1.point.y }
     }
 
-    private func accepts(_ kind: Kind, person: Actor) -> Bool {
+    func accepts(_ kind: Kind, person: Actor) -> Bool {
         guard person.kind.person && person.available else { return false }
         switch kind {
         case .rope: return true
@@ -217,7 +217,7 @@ extension Simulation {
         for k in actors.indices where actors[k].available && actors[k].cooldown <= 0 {
             let gear = actors[k]
             guard
-                gear.kind == .balloon
+                (gear.kind == .balloon && gear.popAt == nil)
                     || (gear.kind == .rope && gear.settled && gear.length > Play.minimumRopeLength)
             else {
                 continue

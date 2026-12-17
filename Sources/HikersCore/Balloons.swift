@@ -12,6 +12,23 @@ extension Simulation {
         bursts.append(Burst(point: balloon.center, tick: tick))
     }
 
+    mutating func resumeBalloon(_ i: Int) {
+        let previous = actors[i]
+        guard let id = previous.tether else {
+            if previous.popAt != nil { actors[i].popAt = tick + Play.popInterval }
+            return
+        }
+        // The owner and the other balloons kept moving during the drag.
+        actors[i].launch(.zero)
+        guard let owner = actors.firstIndex(where: { $0.id == id && accepts(.balloon, person: $0) })
+        else { return }
+        attach(i, to: owner)
+        if previous.popAt != nil && actors[i].popAt == nil {
+            schedulePops(
+                actors.indices.filter { $0 == i || (actors[$0].tether == id && actors[$0].popAt != nil) })
+        }
+    }
+
     mutating func positionBalloons(of id: Int) {
         guard let owner = actors.first(where: { $0.id == id && $0.visible }) else { return }
         let group = actors.indices.filter { actors[$0].tether == id }
@@ -30,8 +47,12 @@ extension Simulation {
         }
         guard group.count == Play.balloonsPerPerson, owner.action == .air,
             owner.position.y <= owner.kind.height + Play.balloonLift + Play.riseSpeed * Self.dt,
-            group.allSatisfy({ actors[$0].popAt == nil })
+            group.contains(where: { actors[$0].popAt == nil })
         else { return }
+        schedulePops(group)
+    }
+
+    private mutating func schedulePops(_ group: [Int]) {
         // Schedule each balloon independently so tapping one cannot strand the others.
         for (rank, i) in group.enumerated() {
             actors[i].popAt = tick + (rank + 1) * Play.popInterval
