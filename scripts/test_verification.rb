@@ -33,6 +33,7 @@ class VerificationTest < Minitest::Test
     SH
     executable("xcodebuild", <<~'SH')
       echo "$*" > args
+      echo "$*" >> builds
       if test -n "${HOLD:-}"; then
         echo $$ > ready
         exec sleep 30
@@ -44,7 +45,13 @@ class VerificationTest < Minitest::Test
       fi
       exit "${RESULT:-0}"
     SH
+    required_tests(@root)
     results("testOne", "testTwo")
+  end
+
+  def required_tests(dir)
+    FileUtils.mkdir_p("#{dir}/App/UITests")
+    File.write("#{dir}/App/UITests/required.txt", "#{TARGET}/testOne\n#{TARGET}/testTwo\n")
   end
 
   def teardown
@@ -102,7 +109,27 @@ class VerificationTest < Minitest::Test
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
   end
 
+  def test_a_partial_run_cannot_pass_as_the_full_suite
+    results("testOne")
+    selection = { "UI_TESTS" => "#{TARGET}/testOne" }
+    assert_equal 0, run_sim(selection), @output
+    [{}, selection.merge("CI" => "true"), selection.merge("GITHUB_ACTIONS" => "true")].each do |env|
+      refute_equal 0, run_sim(env)
+      assert_includes @output, "testTwo"
+    end
+    File.write("#{@root}/App/UITests/required.txt", "")
+    refute_equal 0, run_sim
+  end
+
   def run_device(action, env = {})
+    executable("codesign", <<~'SH')
+      test "$1" = --verify
+      case "$*" in *--deep*--strict*) ;; *) exit 1 ;; esac
+      case "${SIGNATURE:-valid}" in
+        invalid) exit 1 ;;
+        stale) grep -q ' clean build$' args ;;
+      esac
+    SH
     executable("xcrun", 'if test "$1" = devicectl; then echo "$*" >> "$HOME/device-commands"; fi')
     @output, status = Open3.capture2e(@env.merge("DEVICE_ID" => "test-phone").merge(env),
                                      "sh", SIMULATOR, action, chdir: @root)
@@ -115,18 +142,47 @@ class VerificationTest < Minitest::Test
     assert_includes File.read("#{@root}/device-commands"), "build/ios/Build/Products/Debug-iphoneos/"
   end
 
-  def test_device_release_checks_the_published_candidate_before_installing
+  def published_candidate
     executable("git", <<~'SH')
       case "$1" in
-        symbolic-ref) echo "${BRANCH:-release/test}" ;;
+        symbolic-ref)
+          if test -f switched; then echo release/other; else echo "${BRANCH:-release/test}"; fi ;;
         status) test ! -e dirty || echo " M App/Application.xcconfig" ;;
         rev-parse) echo abc123 ;;
         ls-remote)
-          test "$4" = refs/heads/release/test
           printf '%s\t%s\n' "${REMOTE:-abc123}" "$4" ;;
         *) exit 2 ;;
       esac
     SH
+  end
+
+  def test_invalid_signature_prevents_installation
+    published_candidate
+    refute run_device("device-release", "SIGNATURE" => "invalid")
+    assert_equal 2, File.readlines("#{@root}/builds").length
+    refute run_device("device", "SIGNATURE" => "invalid")
+    assert_equal 3, File.readlines("#{@root}/builds").length
+    refute File.exist?("#{@root}/device-commands")
+  end
+
+  def test_stale_release_is_rebuilt_once_before_installation
+    published_candidate
+    assert run_device("device-release", "SIGNATURE" => "stale"), @output
+    builds = File.readlines("#{@root}/builds")
+    assert_equal 2, builds.length
+    assert_includes builds.last, "-derivedDataPath build/device-release"
+    assert_includes builds.last, " clean build"
+    assert_equal 2, File.readlines("#{@root}/device-commands").length
+  end
+
+  def test_candidate_branch_cannot_change_during_the_build
+    published_candidate
+    refute run_device("device-release", "HISTORY" => "#{@root}/switched")
+    refute File.exist?("#{@root}/device-commands")
+  end
+
+  def test_device_release_checks_the_published_candidate_before_installing
+    published_candidate
     action = "device-release"
     refute run_device(action, "BRANCH" => "develop")
     refute run_device(action, "BRANCH" => "release/one/two")
@@ -252,6 +308,7 @@ class VerificationTest < Minitest::Test
   def test_cross_checkout_lock_and_interruption
     other = "#{@root}/other"
     Dir.mkdir(other)
+    required_tests(other)
     interrupt_after_start(["sh", SIMULATOR, "simulator"], { "HOLD" => "1" }, "TERM") do
       refute_equal 0, run_sim({}, other)
       assert_includes @output, "使用中"
