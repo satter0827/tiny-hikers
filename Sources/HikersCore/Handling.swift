@@ -48,6 +48,7 @@ extension Simulation {
     mutating func handleTouch() {
         if let p = hand.contact {
             guard hand.active || tick - hand.began >= Hand.holdTicks else { return }
+            signal = nil
             hand.active = true
             let nearGround = (floors.nearest(p)?.point.distance(to: p) ?? .infinity) < 30
             obstacle = nearGround ? p : nil
@@ -70,6 +71,11 @@ extension Simulation {
         for (depth, id) in held.enumerated() {
             guard let i = actors.firstIndex(where: { $0.id == id }) else { continue }
             var a = actors[i]
+            // Keep the spring target reachable even with friends hanging below it.
+            let clearance = Double(held.count - depth - 1) * Hand.link
+            let gripX = anchor.x
+            anchor = Terrain.confined(anchor, in: size, clearanceBelow: clearance)
+            anchor.x = gripX
             let old = a.velocity
             let stiffness = depth == 0 ? 850.0 : 360.0
             let damping = depth == 0 ? 41.0 : 19.0
@@ -83,7 +89,8 @@ extension Simulation {
             let rise = depth == 0 ? 0 : lag * lag / (2 * Hand.link)
             a.position = Terrain.confined(
                 anchor.offset(lag, (a.velocity.y * Self.dt - dy).bounded(-drift, drift) - rise * 0.3),
-                in: size)
+                in: size, clearanceBelow: clearance)
+            a.position.x = anchor.x + lag
             let twist = (old.x * a.velocity.y - old.y * a.velocity.x) / 24000
             let tilt = -lag / 48
             a.turn = (a.turn + ((tilt - a.angle) * 200 - a.turn * 19) * Self.dt + twist).bounded(-16, 16)
@@ -104,7 +111,7 @@ extension Simulation {
             actors[i].turn = turn
             actors[i].contactDelay = 0.22
             hand.cooldown = Simulation.frequency / 2
-            impact = true
+            emit(.throwing, actors[i])
         }
         if moving >= Hand.shake { hand.peak = v } else { hand.peak.x *= 0.85; hand.peak.y *= 0.85 }
         var next: Int?
@@ -128,7 +135,7 @@ extension Simulation {
                 suspend(i)
                 held.append(next)
                 hand.dwell = 0; hand.candidate = nil
-                impact = true
+                emit(.grab, actors[i])
             }
         }
     }
@@ -142,7 +149,7 @@ extension Simulation {
         guard abs(x - p.x) <= Hand.radius else { return false }
         a.launch(.zero); a.action = .dangling; a.onFinger = true
         a.position = p; a.angle = 0
-        hand.rider = a.id; impact = true
+        hand.rider = a.id; exits[a.id] = nil; emit(.catching, a)
         return true
     }
 }

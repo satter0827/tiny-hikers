@@ -8,6 +8,8 @@ app="build/フォトコトコ.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/TinyHikersPreview" "$app/Contents/MacOS/TinyHikersPreview"
 mkdir -p "$app/Contents/Resources"
+cp App/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+plutil -lint "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 ditto "$bin/TinyHikers_HikersRendering.bundle" "$app/Contents/Resources/TinyHikers_HikersRendering.bundle"
 ditto "$bin/TinyHikers_HikersUI.bundle" "$app/Contents/Resources/TinyHikers_HikersUI.bundle"
 for folder in App/*.lproj; do
@@ -36,6 +38,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSPhotoLibraryUsageDescription</key><string>Swipe through the photos you allow to play with your hikers. Your originals stay unchanged.</string>
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"

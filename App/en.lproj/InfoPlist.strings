@@ -1,3 +1,4 @@
 "CFBundleDisplayName" = "Photokotoko";
 "CFBundleName" = "Photokotoko";
 "NSPhotoLibraryAddUsageDescription" = "Save photos and videos of your hikers at play. Your original photo stays unchanged.";
+"NSPhotoLibraryUsageDescription" = "Swipe through the photos you allow to play with your hikers. Your originals stay unchanged.";

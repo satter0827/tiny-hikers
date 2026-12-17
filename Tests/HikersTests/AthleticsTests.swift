@@ -134,7 +134,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     g.tap(g.actors[3].id)
     #expect(g.actors.count == 3)
     g.tap(g.actors[0].id)
-    #expect(g.actors.allSatisfy { $0.tether == nil })
+    #expect(g.actors.filter { $0.tether == g.actors[0].id }.count == 2)
 }
 
 @Test func gripCanBeRescuedAndInterrupted() throws {

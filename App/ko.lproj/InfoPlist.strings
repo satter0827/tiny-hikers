@@ -1,3 +1,4 @@
 "CFBundleDisplayName" = "Photokotoko";
 "CFBundleName" = "Photokotoko";
 "NSPhotoLibraryAddUsageDescription" = "꼬마들과 노는 장면을 사진이나 동영상으로 저장해요. 원본 사진은 바뀌지 않아요.";
+"NSPhotoLibraryUsageDescription" = "허용한 사진을 넘기며 꼬마들과 놀 수 있어요. 원본 사진은 바뀌지 않아요.";

@@ -70,11 +70,16 @@ import XCTest
         XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
         center.tap()
         XCTAssertTrue(captureButton.waitForExistence(timeout: 8))
-        XCTAssertEqual(frame.label, "写真を替える")
+        XCTAssertEqual(frame.label, "写真")
         XCTAssertEqual(app.buttons["team"].label, "こびと")
         XCTAssertEqual(app.buttons["tools"].label, "遊び道具")
         XCTAssertEqual(captureButton.label, "リプレイ")
         XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
+        capture("photo-landscape")
+        tap("capture", in: app)
+        XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
+        capture("photo-landscape-replay")
+        tap("close", in: app)
     }
 
     private func checkLanguage(
@@ -110,7 +115,7 @@ import XCTest
         checkLanguage("ko", opening: "사진으로 놀기", cat: "고양이 산", replay: "다시 보기", save: "사진 저장")
     }
 
-    func testReplacePhotoFromSample() {
+    func testReturnToPersonalPhotoFromSample() {
         let app = launch(isolated: true)
         tap("photos", in: app)
         tap("tools", in: app)
@@ -119,12 +124,8 @@ import XCTest
         tap("menu", in: app)
         tap("Dogs", in: app)
         tap("photos", in: app)
-        tap("cancel-photo", in: app)
-        XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
-        tap("photos", in: app)
-        tap("confirm-photo", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
+        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具1個")
     }
 
     func testPhotoSurvivesSamplesAndReset() {
@@ -159,7 +160,7 @@ import XCTest
         capture("play-menu")
         tap("reset", in: app)
         XCTAssertTrue(
-            app.staticTexts["アプリ内の写真と配置、リプレイが消えます。元の写真と保存した写真や動画は残ります。"].waitForExistence(timeout: 5))
+            app.staticTexts["すべての写真の道と道具、仲間、リプレイが消えます。元の写真と保存した作品は残ります。"].waitForExistence(timeout: 5))
         capture("reset-confirmation")
         tap("confirm-reset", in: app)
         XCTAssertTrue(app.buttons["capture"].waitForNonExistence(timeout: 5))
@@ -167,6 +168,50 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["photos"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["capture"].exists)
+    }
+
+    func testPagingWhilePausedAndPrivateReport() {
+        let app = launch(isolated: true)
+        tap("photos", in: app)
+        let pauseFrame = app.buttons["toggle-pause"].frame
+        tap("toggle-pause", in: app)
+        XCTAssertEqual(app.buttons["resume"].frame, pauseFrame)
+        let stage = app.otherElements["stage"]
+        let fit = app.buttons["fit-fill"]
+        XCTAssertEqual(fit.label, "画面いっぱいに表示")
+        stage.pinch(withScale: 1.8, velocity: 1.2)
+        XCTAssertEqual(fit.label, "写真全体を表示")
+        capture("zoom-paused")
+        tap("team", in: app)
+        XCTAssertEqual(fit.label, "写真全体を表示")
+        capture("zoom-team")
+        tap("fit-fill", in: app)
+        XCTAssertEqual(fit.label, "画面いっぱいに表示")
+        tap("add-red", in: app)
+        tap("tools", in: app)
+        tap("add-tent", in: app)
+        tap("tools", in: app)
+        tap("toggle-dock", in: app)
+        XCTAssertFalse(app.buttons["tools"].exists)
+        let point = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        point.press(
+            forDuration: 0.02, thenDragTo: point.withOffset(CGVector(dx: -155, dy: 0)), withVelocity: .fast,
+            thenHoldForDuration: 0)
+        XCTAssertEqual(stage.value as? String, "こびと4人、遊び道具0個")
+        point.press(
+            forDuration: 0.02, thenDragTo: point.withOffset(CGVector(dx: 155, dy: 0)), withVelocity: .fast,
+            thenHoldForDuration: 0)
+        XCTAssertEqual(stage.value as? String, "こびと4人、遊び道具1個")
+        tap("resume", in: app)
+        tap("menu", in: app)
+        tap("diagnostics", in: app)
+        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 5))
+        XCTAssertFalse(
+            app.staticTexts.allElementsBoundByIndex.contains {
+                $0.label.contains("{") || $0.label.contains("/") || $0.label.contains(".json")
+            })
+        capture("report")
+        tap("closeDiagnostics", in: app)
     }
 
     func testLivePlay() {
@@ -224,7 +269,6 @@ import XCTest
         tap("menu", in: app)
         tap("Flan", in: app)
         capture("pudding")
-        tap("menu", in: app)
         tap("toggle-pause", in: app)
         tap("tools", in: app)
         let ball = app.buttons["add-ball"]
@@ -250,8 +294,8 @@ import XCTest
         XCTAssertTrue(app.buttons["video"].exists)
         tap("close", in: app)
         XCUIDevice.shared.orientation = .landscapeLeft
-        tap("menu", in: app)
-        tap("overview", in: app)
+        tap("fit-fill", in: app)
+        tap("fit-fill", in: app)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         capture("landscape-overview")
         tap("tools", in: app)

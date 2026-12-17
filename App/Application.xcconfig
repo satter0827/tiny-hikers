@@ -12,3 +12,6 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPo
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
 SUPPORTS_MACCATALYST = NO
 #include? "Signing.secrets.xcconfig"
+
+INFOPLIST_KEY_NSPhotoLibraryUsageDescription = Swipe through the photos you allow to play with your hikers. Your originals stay unchanged.
+INFOPLIST_KEY_PHPhotoLibraryPreventAutomaticLimitedAccessAlert = YES

@@ -1,3 +1,4 @@
 "CFBundleDisplayName" = "フォトコトコ";
 "CFBundleName" = "フォトコトコ";
 "NSPhotoLibraryAddUsageDescription" = "こびとと遊んだ場面を写真や動画として保存します。元の写真は変わりません。";
+"NSPhotoLibraryUsageDescription" = "許可した写真をめくりながら、こびとと遊べます。写真の原本は変更しません。";

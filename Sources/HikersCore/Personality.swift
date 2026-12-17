@@ -3,26 +3,42 @@ import Foundation
 /// Sample in screen points so that zooming the photo never changes a gesture's meaning.
 public struct TouchTrace {
     private static let window = 0.075
-    private static let noise = 6.0
     private var recent: [(point: CGPoint, time: Double)] = []
-    private var origin: CGPoint?
-    private var last = CGPoint.zero
-    private var length = 0.0
-    private var began = 0.0
+    private static let noise = 6.0
+    private static let strokeRange = 48.0...480.0
+    private static let returnRatio = 0.45
+    private var path: [(point: CGPoint, time: Double, length: Double)] = []
+    private var distance = 0.0
     private var duration = 0.0
 
     public init() {}
 
     public mutating func sample(_ point: CGPoint, at time: Double) {
-        if origin == nil { origin = point; last = point; began = time }
-        let delta = point.distance(to: last)
-        if delta >= Self.noise {
-            length += delta
-            duration = time - began
-            last = point
-        }
         recent.append((point, time))
         while recent.count > 1 && recent[1].time <= time - Self.window { recent.removeFirst() }
+        guard let last = path.last else {
+            path.append((point, time, 0))
+            return
+        }
+        let step = point.distance(to: last.point)
+        guard step >= Self.noise else { return }
+        let length = last.length + step
+        while let first = path.first, length - first.length > Self.strokeRange.upperBound {
+            path.removeFirst()
+        }
+        // Find the shortest local return or loop, regardless of the direction of travel.
+        for earlier in path.reversed() {
+            let travel = length - earlier.length
+            if travel >= Self.strokeRange.lowerBound,
+                point.distance(to: earlier.point) <= Self.returnRatio * travel
+            {
+                distance += travel
+                duration += time - earlier.time
+                path.removeAll(keepingCapacity: true)
+                break
+            }
+        }
+        path.append((point, time, length))
     }
 
     public func velocity(scale: Double) -> CGPoint {
@@ -38,11 +54,9 @@ public struct TouchTrace {
     }
 
     public var feeling: Double {
-        guard let origin, duration >= 0.22 else { return 0 }
-        let backtrack = length - origin.distance(to: last)
-        guard backtrack > 32 else { return 0 }
-        let energy = ((length / duration - 300) / 190).bounded(-1, 1)
-        return energy * ((backtrack - 32) / 90).bounded(0, 1)
+        guard duration >= 0.22 else { return 0 }
+        let energy = ((distance / duration - 300) / 190).bounded(-1, 1)
+        return energy * ((distance - 32) / 90).bounded(0, 1)
     }
 }
 
@@ -101,12 +115,29 @@ extension Simulation {
         return choices.last
     }
 
-    mutating func attract(id: Int, excluding: Int? = nil) {
-        guard let item = actors.first(where: { $0.id == id }), item.kind != .balloon else { return }
+    func interested(_ person: Actor, in item: Actor) -> Bool {
+        guard !item.kind.person else { return false }
+        if item.kind == .tent
+            && (person.position.distance(to: item.position) > Camp.radius
+                || actors.contains(where: { $0.doorway == item.id }))
+        {
+            return false
+        }
+        let count = actors.lazy.filter { $0.target == item.id || $0.support == item.id }.count
+        if item.kind.loose && person.position.distance(to: item.position) > Possession.reach { return false }
+        return count < (item.kind == .tent ? 1 : 2)
+    }
+
+    mutating func attract(to item: Actor, excluding: Int? = nil) {
+        let ground = floors
+        guard let site = item.playSite(on: ground) else { return }
         let candidates = actors.indices.filter {
             let a = actors[$0]
-            return a.kind.person && a.id != excluding && a.settled && !a.keen && !a.responding
-                && a.lastTarget != id
+            guard a.kind.person, a.id != excluding, interested(a, in: item), a.settled, !a.keen,
+                !a.responding,
+                a.lastTarget != item.id, let floor = a.floor
+            else { return false }
+            return ground.canWalk(from: floor, to: site.index)
         }
         let people = actors
         if let i = pick(
@@ -116,7 +147,7 @@ extension Simulation {
                 return a.interest(at: item.position) * a.preference(for: item.kind)
             })
         {
-            actors[i].target = id; actors[i].goal = nil; actors[i].wait = 0
+            actors[i].target = item.id; actors[i].goal = nil; actors[i].wait = 0
         }
     }
 }

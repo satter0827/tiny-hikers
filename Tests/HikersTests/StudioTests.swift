@@ -95,26 +95,25 @@ import Testing
     #expect(studio.game.tick <= actual + 6)
 }
 
-@MainActor @Test func switchOnlyAfterValidPath() throws {
+@MainActor @Test func emptyAnalysisStartsOnTheLowerEdge() throws {
     let studio = Studio()
     let before = studio.world.state.id
     let photo = Artwork.background(.dogs)
     studio.importPhoto(photo, original: nil, paths: [])
     studio.commit()
     #expect(studio.size == Terrain.size(aspect: Double(photo.width) / Double(photo.height)))
-    #expect(studio.size != studio.game.size)
-    #expect(studio.world.state.id == before)
+    #expect(studio.game.paths == [Terrain.lowerEdge(aspect: Double(photo.width) / Double(photo.height))])
+    #expect(studio.world.state.id != before)
+    studio.edit()
     studio.draft?.stroke = [CGPoint(x: 120, y: 300)]
     studio.draft?.finish()
     #expect(studio.draft?.invalid == true)
     studio.draft = nil
-    #expect(studio.onFrame && studio.size == studio.game.size)
+    #expect(!studio.onFrame && studio.size == studio.game.size)
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
     studio.place(.yellow)
     let team = studio.game.actors.filter(\.kind.person)
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
-    #expect(studio.awaitingReplacement)
-    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     studio.edit()
@@ -129,15 +128,12 @@ import Testing
     #expect(studio.game.paths.last?.left == 50)
     for a in studio.game.actors { studio.putAway(a.id) }
     studio.importPhoto(photo, original: nil, paths: Backdrop.dogs.paths)
-    #expect(studio.awaitingReplacement)
-    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     #expect(studio.deleted == nil)
 }
 
 @Test func drawingHintsFollowTheCurrentTool() {
-    var draft = Draft(
-        image: Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, replacing: false)
+    var draft = Draft(paths: Backdrop.cat.paths)
     #expect(draft.instruction == .draw)
     draft.stroke = [.zero]
     draft.finish()
@@ -166,6 +162,21 @@ import Testing
     #expect(text.addLabel(.rice) == "おにぎりを置く")
 }
 
+@MainActor @Test func pausedSceneLetsTheRippleFadeWithoutMovingTheWalkers() {
+    let studio = Studio()
+    studio.choose(.cat)
+    studio.paused = true
+    let point = studio.game.paths[1].at(175)
+    studio.call(to: point)
+    let walkers = studio.game.actors
+    studio.advance(now: 0)
+    studio.advance(now: 0.35)
+    #expect(studio.game.continuingCall(near: point))
+    studio.advance(now: 0.8)
+    #expect(!studio.game.continuingCall(near: point))
+    #expect(studio.game.actors == walkers)
+}
+
 @MainActor @Test func buildingAndUndo() {
     let studio = Studio()
     studio.choose(.dogs)
@@ -192,18 +203,29 @@ import Testing
     let rect = camera.rect(size, in: size)
     #expect(rect.width == 800)
     #expect(Camera.map(CGPoint(x: 215, y: 335), in: rect, to: size) == CGPoint(x: 200, y: 300))
-    let fit = Camera(full: true).rect(size, in: CGSize(width: 320, height: 320))
+    let fit = Camera().rect(size, in: CGSize(width: 320, height: 320))
     #expect(fit.height == 320)
 }
 
-@Test func automaticZoomOnlyFramesSmallSprites() {
+@Test func fitAndFillIgnoreControls() {
     let portrait = Terrain.size(aspect: 0.45)
     let area = CGSize(width: 844, height: 390)
-    let path = Backdrop.cat.paths[0]
-    let camera = Camera().fitted(to: portrait, in: area, path: path)
-    #expect(camera.zoom > 1)
-    #expect(camera.fitted(to: portrait, in: area, path: path) == camera)
-    #expect(Camera(full: true).fitted(to: portrait, in: area, path: path).zoom == 1)
+    for camera in [Camera(), Camera(fill: true), Camera(zoom: 3)] {
+        let a = Field.photo(in: area, size: portrait, camera: camera, bin: .null)
+        let b = Field.photo(
+            in: area, size: portrait, camera: camera, bin: CGRect(x: 0, y: 180, width: 844, height: 210))
+        #expect(a.rect == b.rect && a.viewport == b.viewport)
+        #expect(a.rect.midX == area.width / 2 && a.rect.midY == area.height / 2)
+        if camera.overview {
+            #expect(a.rect.height == area.height)
+            #expect(a.panelWidth(trailing: 52, largeText: false) != nil)
+            #expect(a.panelWidth(trailing: 52, largeText: true) == nil)
+        }
+        if camera.fill {
+            #expect(a.rect.width == area.width)
+            #expect(a.panelWidth(trailing: 52, largeText: false) == nil)
+        }
+    }
 }
 
 @MainActor @Test func editAndResumeKeepTheScaleOfAHighRidge() throws {
@@ -227,7 +249,7 @@ import Testing
     #expect(restored.state.game.actors == studio.game.actors)
 }
 
-@MainActor @Test func newPhotoStartsPlayingButAbandoningADraftKeepsThePreviousPause() {
+@MainActor @Test func changingPhotoPreservesPauseAndTeam() {
     let studio = Studio()
     studio.paused = true
     let before = studio.game.actors
@@ -235,9 +257,9 @@ import Testing
     studio.importPhoto(image, original: nil, paths: [])
     studio.draft = nil
     #expect(studio.paused)
-    #expect(studio.game.actors == before)
+    #expect(studio.game.actors.map(\.id) == before.map(\.id))
     studio.importPhoto(image, original: nil, paths: Backdrop.dogs.paths)
-    #expect(!studio.frozen)
+    #expect(studio.frozen)
 }
 
 @Test(arguments: [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)])
@@ -332,8 +354,6 @@ func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
     studio.putAway(tent.id)
     studio.choose(.dogs)
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
-    #expect(studio.awaitingReplacement)
-    studio.resolveReplacement(accept: true)
     #expect(!studio.sampling && studio.deleted == nil)
 }
 
@@ -351,7 +371,7 @@ func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
     studio.place(.red); studio.place(.yellow); studio.place(.tent)
     studio.advance(now: 0); studio.advance(now: 0.1)
     studio.paused = true
-    studio.camera = Camera(full: true)
+    studio.camera = Camera(fill: true)
     let mine = studio.world
     let team = studio.game.actors.filter(\.kind.person)
     studio.choose(.dogs); studio.choose(.cat)
@@ -362,20 +382,14 @@ func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
     #expect(restored.world.state.id == mine.state.id)
     #expect(restored.game.actors == mine.state.game.actors)
     studio.goBack()
-    #expect(studio.paused && studio.camera.full)
+    #expect(studio.paused && studio.camera.fill)
     #expect(studio.game.actors == mine.state.game.actors)
     studio.capture()
     #expect(studio.clip.count > 1)
     studio.resume()
     studio.choose(.cat); studio.choose(.dogs)
-    let sample = studio.world.state.id
-    studio.importPhoto(Artwork.background(.cat), original: nil, paths: [])
-    #expect(studio.world.state.id == sample)
-    studio.draft = nil
     #expect(try store.read().state.id == mine.state.id)
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
-    #expect(studio.awaitingReplacement)
-    studio.resolveReplacement(accept: true)
     #expect(studio.game.actors.map(\.id) == team.map(\.id))
     #expect(studio.game.actors.map(\.pace) == team.map(\.pace))
     #expect(try store.read().state.id == studio.world.state.id)
@@ -384,8 +398,6 @@ func onlyTheInsideOfThePrintSelectsAPhoto(area: CGSize) {
     studio.importPhoto(Artwork.background(.flan), original: nil, paths: [])
     studio.draft?.paths = Backdrop.flan.paths
     studio.commit()
-    #expect(studio.awaitingReplacement && !studio.movingPeople)
-    studio.resolveReplacement(accept: true)
     #expect(studio.game.population == 0)
     try studio.reset()
     #expect(studio.onFrame && Studio(store: store).onFrame)

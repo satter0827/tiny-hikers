@@ -13,7 +13,9 @@ case "$action" in
     xcodebuild "$@" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
     app=build/ios/Build/Products/Release-iphoneos/TinyHikers.app
     xcrun lipo "$app/TinyHikers" -verify_arch arm64
+    plutil -extract NSPhotoLibraryUsageDescription raw "$app/Info.plist"
     plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
+    plutil -lint "$app/PrivacyInfo.xcprivacy"
     test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "Photokotoko"
     sh scripts/check-localizations.sh "$app"
     test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"

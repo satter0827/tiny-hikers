@@ -102,6 +102,7 @@ extension Simulation {
     }
 
     mutating func disappear(_ a: inout Actor) {
+        Trace.current?.record(.fell, reason: .outOfBounds, Evidence(tick: tick, actor: a.id))
         disconnect(a.id)
         a.launch(.zero)
         a.angle = 0
@@ -179,6 +180,11 @@ extension Simulation {
                 beginReturn(&a, style: .climb, end: trip.end, start: a.position, frames: 42)
                 return
             }
+            if trip.style == .rescue, let helper = actors.first(where: { $0.id == trip.host }),
+                let index = helper.floor
+            {
+                trip.end = Ground(index: index, point: helper.position)
+            }
             trip.elapsed += 1
             let t = min(1, trip.progress)
             let u = trip.style == .tent ? t * t : t
@@ -217,6 +223,14 @@ extension Simulation {
     }
 
     private mutating func finishReturn(_ a: inout Actor, at end: Ground) {
+        if case .returning(let trip) = a.peril {
+            Trace.current?.record(
+                .returned, .notice,
+                Evidence(tick: tick, actor: a.id, floor: end.index, returnStyle: trip.style))
+        } else {
+            Trace.current?.record(
+                .landed, reason: .contact, Evidence(tick: tick, actor: a.id, floor: end.index))
+        }
         a.land(end)
         a.grace = 1.5; a.cooldown = 1.5; a.effect = 0.4; a.wait = 0.35
         a.action = .wave
@@ -226,6 +240,9 @@ extension Simulation {
         _ a: inout Actor, style: ReturnStyle, end: Ground, start: CGPoint, frames: Int, host: Int? = nil,
         gift: Kind? = nil, slot: Int? = nil
     ) {
+        Trace.current?.record(
+            .returnStarted,
+            Evidence(tick: tick, actor: a.id, related: host, floor: end.index, returnStyle: style))
         a.position = start; a.angle = 0; a.lastReturn = style
         a.peril = .returning(
             Homecoming(

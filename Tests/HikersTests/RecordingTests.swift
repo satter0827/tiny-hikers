@@ -46,7 +46,7 @@ func recording(_ sample: Backdrop, count: Int) -> [Frame] {
     game.tap(game.actors[0].id)
     for _ in 0..<4 { game.step(); recording.record(game) }
     let clip = recording.capture(game)
-    #expect(clip.map(\.impact) == [true, false])
+    #expect(clip.map { $0.sounds.contains { $0.kind == .grab } } == [true, false])
 }
 
 @Test func wavingKeepsBootsOnTheGround() throws {

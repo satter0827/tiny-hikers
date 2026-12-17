@@ -1,13 +1,15 @@
 import Foundation
 
-struct Signal: Codable, Sendable {
-    static let duration = Int(0.7 * Double(Simulation.frequency))
+struct Signal: Sendable {
+    static let duration = 0.7
+    static let greeting = 1.5
+    static let waitForFriends = 4.0
     static let radius = 42.0
     static let safeDrop = 12.0...320.0
     static let sidestep = 45.0
     static let landingMargin = 6.0
     let point: CGPoint
-    var tick: Int
+    var elapsed = 0.0
     var count = 0
     var invited = [Int]()
 }
@@ -56,8 +58,13 @@ extension Array where Element == Ridge {
 
 extension Simulation {
     public var ripple: (point: CGPoint, age: Double, strength: Int)? {
-        guard let signal, (0..<Signal.duration).contains(tick - signal.tick) else { return nil }
-        return (signal.point, Double(tick - signal.tick) / Double(Signal.duration), signal.count)
+        guard let signal else { return nil }
+        return (signal.point, signal.elapsed / Signal.duration, signal.count)
+    }
+    package mutating func advanceRipple(by seconds: Double) {
+        guard var wave = signal else { return }
+        wave.elapsed += seconds
+        signal = wave.elapsed < Signal.duration ? wave : nil
     }
     public func continuingCall(near p: CGPoint) -> Bool {
         guard let ripple else { return false }
@@ -81,9 +88,9 @@ extension Simulation {
             spreadOut(on: ground)
             return
         }
-        var wave = continuingCall(near: point) ? signal! : Signal(point: point, tick: tick)
+        var wave = continuingCall(near: point) ? signal! : Signal(point: point)
         wave.count = min(3, wave.count + 1)
-        wave.tick = tick
+        wave.elapsed = 0
         defer { signal = wave }
         let goal = ground.nearest(wave.point)!
         let candidates = actors.indices.filter {
@@ -92,10 +99,16 @@ extension Simulation {
         }
         var reachable = candidates.filter {
             let f = actors[$0].floor!
-            return f == goal.index || ground.descent(from: f, to: goal) != nil
-                || ground.departure(from: f, toward: goal.index) != nil
+            return ground.canWalk(from: f, to: goal.index) || ground.descent(from: f, to: goal) != nil
         }
-        if reachable.isEmpty && wave.invited.isEmpty { reachable = candidates }
+        if wave.invited.isEmpty {
+            let approaching = reachable.filter {
+                let a = actors[$0]
+                return a.floor != goal.index || abs(a.position.x - goal.point.x) >= Self.arrivalDistance
+            }
+            if !approaching.isEmpty { reachable = approaching }
+            if reachable.isEmpty { reachable = candidates }
+        }
         let desired = wave.count == 1 ? 1 : wave.count == 2 ? 3 : max(3, (population * 3 + 3) / 4)
         while wave.invited.count < desired && !reachable.isEmpty {
             let snapshot = actors

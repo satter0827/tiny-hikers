@@ -13,6 +13,7 @@ for source in App/*.lproj; do
     strings="$ui/$(echo "$language" | tr '[:upper:]' '[:lower:]')/Localizable.strings"
   fi
   plutil -lint "$info" "$strings" "${strings}dict"
+  test -n "$(plutil -extract NSPhotoLibraryUsageDescription raw "$info")"
   test -n "$(plutil -extract NSPhotoLibraryAddUsageDescription raw "$info")"
   test "$(plutil -extract CFBundleDisplayName raw "$info")" = "$(plutil -extract CFBundleDisplayName raw "$source/InfoPlist.strings")"
 done

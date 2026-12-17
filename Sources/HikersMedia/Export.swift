@@ -62,35 +62,52 @@ public struct Export: Sendable {
     public func write(
         _ kind: Output, to destination: URL, sound: Bool = true, frame: Int? = nil
     ) async throws {
-        try Task.checkCancellation()
-        guard !frames.isEmpty else { throw MediaError.encode }
-        let directory = try ExportFiles.current.createDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("Summit." + kind.suffix)
-        switch kind {
-        case .photo:
-            guard
-                let image = scene.bitmap(
-                    frame: frames[min(frames.count - 1, max(0, frame ?? frames.count - 1))],
-                    width: Int(size.width), height: Int(size.height)),
-                let target = CGImageDestinationCreateWithURL(
-                    file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-            else { throw MediaError.encode }
-            CGImageDestinationAddImage(
-                target, image, [kCGImageDestinationLossyCompressionQuality: 0.96] as CFDictionary)
-            guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
-        case .video:
-            let movie = sound ? directory.appendingPathComponent("silent.mp4") : file
-            try await render(to: movie)
-            if sound {
-                let audio = directory.appendingPathComponent("effects.m4a")
-                try Effects.write(frames.map(\.impact), to: audio)
-                try await combine(movie: movie, audio: audio, to: file)
+        var stage = Reason.render
+        do {
+            try Task.checkCancellation()
+            guard !frames.isEmpty else { throw MediaError.encode }
+            stage = .directory
+            let directory = try ExportFiles.current.createDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("Summit." + kind.suffix)
+            stage = .render
+            Trace.current?.record(.exportStep, reason: stage)
+            switch kind {
+            case .photo:
+                guard
+                    let image = scene.bitmap(
+                        frame: frames[min(frames.count - 1, max(0, frame ?? frames.count - 1))],
+                        width: Int(size.width), height: Int(size.height)),
+                    let target = CGImageDestinationCreateWithURL(
+                        file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+                else { throw MediaError.encode }
+                CGImageDestinationAddImage(
+                    target, image, [kCGImageDestinationLossyCompressionQuality: 0.96] as CFDictionary)
+                guard CGImageDestinationFinalize(target) else { throw MediaError.encode }
+            case .video:
+                let movie = sound ? directory.appendingPathComponent("silent.mp4") : file
+                try await render(to: movie)
+                if sound {
+                    let audio = directory.appendingPathComponent("effects.m4a")
+                    stage = .effects
+                    Trace.current?.record(.exportStep, reason: stage)
+                    try Effects.write(frames.map(\.sounds), to: audio)
+                    stage = .mux
+                    Trace.current?.record(.exportStep, reason: stage)
+                    try await combine(movie: movie, audio: audio, to: file)
+                }
             }
+            try Task.checkCancellation()
+            // Move only completed output and never replace an existing file.
+            stage = .finalize
+            try FileManager.default.moveItem(at: file, to: destination)
+            Trace.current?.record(.encoded, .notice, reason: stage)
+        } catch {
+            if !(error is CancellationError) && !Task.isCancelled {
+                Trace.current?.record(.exportFailed, .error, reason: stage, error: error)
+            }
+            throw error
         }
-        try Task.checkCancellation()
-        // Move only completed output and never replace an existing file.
-        try FileManager.default.moveItem(at: file, to: destination)
     }
 
     private func render(to url: URL) async throws {

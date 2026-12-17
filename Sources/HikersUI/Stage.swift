@@ -2,12 +2,26 @@ import HikersCore
 import HikersRendering
 import SwiftUI
 
+extension Kind {
+    // Ropes and bridges have their own guides. A balloon never lands.
+    var showsLandingShadow: Bool { self != .bridge && self != .rope && self != .balloon }
+}
+
 struct Field {
     let rect: CGRect
     let size: CGSize
     let bin: CGRect
     let visible: CGRect
-    var bottom: Double { bin.minY - 5 }
+    func panelWidth(trailing: CGFloat, largeText: Bool) -> CGFloat? {
+        let free = visible.maxX - rect.maxX - trailing
+        return !largeText && free >= 260 ? min(540, free) : nil
+    }
+
+    var screen: CGRect {
+        CGRect(
+            origin: point(visible.origin),
+            size: CGSize(width: visible.width / scale, height: visible.height / scale))
+    }
     var viewport: CGRect {
         let clip = rect.intersection(visible)
         if clip.isNull { return CGRect(origin: .zero, size: size) }
@@ -17,6 +31,12 @@ struct Field {
     let camera: Camera
     var scale: Double { rect.width / size.width }
     func point(_ p: CGPoint) -> CGPoint { Camera.map(p, in: rect, to: size) }
+
+    static func photo(in area: CGSize, size: CGSize, camera: Camera, bin: CGRect) -> Field {
+        Field(
+            rect: camera.rect(size, in: area), size: size, bin: bin,
+            visible: CGRect(origin: .zero, size: area), camera: camera)
+    }
 
     static func opening(in area: CGSize, insets: EdgeInsets) -> Field {
         let top = max(10, insets.top) + 44
@@ -28,7 +48,7 @@ struct Field {
             width: side, height: side)
         return Field(
             rect: rect, size: CGSize(width: Terrain.baseSide, height: Terrain.baseSide),
-            bin: .null, visible: rect, camera: Camera(full: true))
+            bin: .null, visible: rect, camera: Camera())
     }
 
     var printRect: CGRect {
@@ -109,6 +129,11 @@ struct Stage: View {
     @Binding var building: Bool
     @Binding var overBox: Bool
     let selectPhoto: () -> Void
+    let floating: Kind?
+    let location: CGPoint
+    let turnPage: (Int) -> Void
+    @ViewState private var swipe = Swipe()
+    @ViewState private var tip: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var quiet
     @ViewState private var selected: Int?
     @ViewState private var start: CGPoint?
@@ -121,41 +146,41 @@ struct Stage: View {
         let frame = studio.frame
         ZStack(alignment: .topLeading) {
             Color.clear
+            if studio.pageOffset != 0 {
+                let direction = studio.pageOffset < 0 ? 1 : -1
+                if let image = studio.neighbors[direction] {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                        .frame(width: field.visible.width, height: field.visible.height)
+                        .offset(x: studio.pageOffset + Double(direction) * field.visible.width)
+                }
+            }
             ZStack {
                 if let image = studio.image {
                     Image(decorative: image, scale: 1).resizable()
                         .frame(width: field.rect.width, height: field.rect.height)
                         .position(x: field.rect.midX, y: field.rect.midY)
-                        .transition(.scale(scale: 0.54).combined(with: .opacity))
                 } else {
                     EmptyPrint(field: field, selectPhoto: selectPhoto)
                 }
             }
-            .animation(quiet ? nil : .easeOut(duration: 0.24), value: studio.onFrame)
+            .clipped().offset(x: studio.pageOffset)
             Canvas { context, _ in
                 context.translateBy(x: field.rect.minX, y: field.rect.minY)
                 context.scaleBy(x: field.scale, y: field.scale)
-                context.clip(to: Path(CGRect(origin: .zero, size: field.size)))
+                let bounds = CGRect(origin: .zero, size: field.size)
+                context.clip(
+                    to: Path(
+                        studio.game.isThrowing || studio.game.grabbed != nil
+                            ? bounds.union(field.screen) : bounds))
                 if let draft = studio.draft {
                     for path in draft.paths { trace(path.points, &context, draft.erase ? .orange : .mint) }
                     trace(draft.stroke, &context, .yellow)
                 } else {
                     context.withCGContext { SceneRenderer.sprites(frame, in: $0, reduceMotion: quiet) }
-                    if studio.ropeHint != nil && !studio.reviewing {
-                        for r in studio.game.floors { trace(r.points, &context, .mint) }
-                    }
-                    if building {
-                        for r in studio.game.paths { trace(r.points, &context, .white) }
-                        if let anchor = studio.anchor {
-                            context.fill(
-                                Path(
-                                    ellipseIn: CGRect(x: anchor.x - 8, y: anchor.y - 8, width: 16, height: 16)
-                                ), with: .color(.yellow))
-                        }
-                    }
+                    if !studio.reviewing { guides(&context, actors: frame.actors) }
                     if !studio.reviewing { drawContact(&context) }
                     if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
-                        if a.kind != .bridge && a.kind != .balloon,
+                        if a.kind.showsLandingShadow,
                             let foot = studio.game.shadow(below: a.position, for: a.kind)
                         {
                             let path = Path(
@@ -173,7 +198,7 @@ struct Stage: View {
                         }
                     }
                 }
-            }
+            }.offset(x: studio.pageOffset)
             if !studio.reviewing { controls.id(studio.world.state.id) }
         }.clipped()
             .onChange(of: studio.world.state.id) { cancel() }
@@ -218,19 +243,24 @@ struct Stage: View {
             surface.accessibilityLabel(studio.onFrame ? playText("stage.frame") : playText("stage.photo"))
                 .accessibilityValue(playText.counts(people: people, toys: studio.game.actors.count - people))
                 .accessibilityActions {
+                    ForEach(studio.directions.sorted(), id: \.self) { direction in
+                        Button(playText(direction > 0 ? "photo.next" : "photo.previous")) {
+                            turnPage(direction)
+                        }
+                    }
                     if studio.onFrame {
-                        Button(playText("stage.call")) { studio.game.call(to: Simulation.printBounds.origin) }
+                        Button(playText("stage.call")) { studio.call(to: Simulation.printBounds.origin) }
                     }
                     ForEach(studio.game.actors.filter(\.visible)) { actor in
                         let name = playText.name(actor, in: studio.game.actors)
-                        let riding =
-                            actor.support != nil
-                            || studio.game.actors.contains(where: { $0.tether == actor.id })
+                        let riding = actor.support != nil
+                        let floating = studio.game.actors.contains(where: { $0.tether == actor.id })
                         let action =
                             actor.kind == .balloon
-                            ? playText("action.pop", name) : playText("action.tap", name)
+                            ? playText("action.pop", name)
+                            : playText(floating ? "action.jump" : "action.tap", name)
                         Button(riding ? playText("action.release", name) : action) {
-                            studio.game.tap(actor.id)
+                            studio.tap(actor.id)
                         }
                         if actor.kind.person && !studio.onFrame {
                             Button(playText("action.balloon", name)) {
@@ -269,6 +299,36 @@ struct Stage: View {
         }
     }
 
+    private func guides(_ context: inout GraphicsContext, actors: [Actor]) {
+        let held = actors.first { $0.id == studio.game.grabbed }
+        let tool = floating ?? held?.kind ?? selected.flatMap { id in actors.first { $0.id == id }?.kind }
+        guard building || tool == .bridge || tool == .rope || studio.ropeHint != nil else { return }
+        for r in studio.game.floors { trace(r.points, &context, .mint) }
+        func mark(_ p: CGPoint) {
+            let r = 5 / field.scale
+            context.fill(
+                Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
+                with: .color(.yellow))
+        }
+        if let anchor = studio.anchor { mark(anchor) }
+        let target =
+            floating == nil ? (tip ?? held?.position ?? start.map(field.point)) : field.point(location)
+        guard let target else { return }
+        if tool == .bridge, let held, let span = studio.game.movedBridge(to: held.position) {
+            mark(span.at(span.left)); mark(span.at(span.right))
+            trace(span.points, &context, .yellow)
+        } else if tool == .rope {
+            if let point = studio.game.ropeAnchor(near: target) {
+                mark(point); trace([point, target], &context, .yellow)
+            }
+        } else if let end = studio.game.paths.nearest(target)?.point {
+            mark(end)
+            if let anchor = studio.anchor, let span = Terrain.bridge(anchor, end, height: field.size.height) {
+                trace(span.points, &context, .yellow)
+            }
+        }
+    }
+
     private func bridge(at point: CGPoint) {
         studio.bridgePoint(point)
         if studio.anchor == nil { building = false }
@@ -284,31 +344,36 @@ struct Stage: View {
 
     @ViewBuilder private var input: some View {
         #if os(iOS)
-            FingerSurface(move: move, end: end, cancel: cancel, zoom: zoom)
+            FingerSurface(move: move, end: end, cancel: cancel, zoom: zoom) {
+                moved || studio.game.pressing || studio.draft != nil || building
+            }
         #else
             Color.clear.contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0).onChanged { event in
                         if NSEvent.modifierFlags.contains(.option) || cameraStart != nil {
-                            zoom(1, event.translation)
+                            zoom(1, event.translation, event.startLocation)
                         } else {
                             move(event.location, event.time.timeIntervalSinceReferenceDate)
                         }
                     }.onEnded { event in end(event.location, event.time.timeIntervalSinceReferenceDate) }
                 )
                 .simultaneousGesture(
-                    MagnifyGesture().onChanged { zoom($0.magnification, .zero) }.onEnded { _ in cancel() })
+                    MagnifyGesture().onChanged { event in
+                        let anchor = CGPoint(
+                            x: field.visible.width * event.startAnchor.x,
+                            y: field.visible.height * event.startAnchor.y)
+                        zoom(event.magnification, .zero, anchor)
+                    }.onEnded { _ in cancel() })
         #endif
     }
 
-    private func zoom(_ scale: Double, _ delta: CGSize) {
+    private func zoom(_ scale: Double, _ delta: CGSize, _ anchor: CGPoint) {
         guard !studio.onFrame, studio.draft == nil else { return }
         if cameraStart == nil { cancel(); cameraStart = field.camera }
         guard let original = cameraStart else { return }
-        studio.camera = Camera(
-            zoom: (original.zoom * scale).bounded(1, 6),
-            offset: CGSize(
-                width: original.offset.width + delta.width, height: original.offset.height + delta.height))
+        studio.camera = original.pinched(
+            field.size, in: field.visible.size, about: anchor, scale: scale, delta: delta)
     }
 
     private func move(_ location: CGPoint, _ time: Double) {
@@ -319,25 +384,44 @@ struct Stage: View {
             }
             return
         }
-        if building || cameraStart != nil { return }
+        if cameraStart != nil { return }
+        if building {
+            if start == nil { start = location }
+            if let start, start.distance(to: location) >= Swipe.slop, studio.anchor == nil {
+                bridge(at: field.point(start))
+            }
+            tip = p
+            return
+        }
         if start == nil {
-            guard studio.onFrame || field.rect.contains(location) else { return }
             start = location
-            selected = studio.game.hit(at: p, radius: 22 / field.scale)
+            selected = field.rect.contains(location) ? studio.game.hit(at: p, radius: 22 / field.scale) : nil
         }
         guard let start else { return }
         motion.sample(location, at: time)
-        if start.distance(to: location) >= 5 { moved = true }
+        if start.distance(to: location) >= (selected == nil ? Swipe.slop : 5) { moved = true }
         if let id = selected {
-            if !dragStarted && moved { studio.game.grab(id); dragStarted = true }
+            if !dragStarted && moved { studio.grab(id); dragStarted = true }
             if dragStarted {
                 overBox = field.bin.contains(location)
-                studio.game.drag(
+                studio.drag(
                     to: p.offset(0, -10 / field.scale),
-                    feeling: motion.feeling, paused: studio.paused)
+                    feeling: motion.feeling, paused: studio.paused,
+                    viewport: studio.onFrame ? nil : field.screen)
             }
         } else if !studio.onFrame {
-            studio.game.touchSpace(at: p, moving: start.distance(to: location) >= 7)
+            if studio.game.pressing {
+                studio.game.touchSpace(at: p, moving: true)
+            } else {
+                let wasPending = swipe.isPending
+                swipe.update(from: start, to: location)
+                if swipe.isPending {
+                    if field.rect.contains(start) { studio.game.touchSpace(at: p, moving: false) }
+                } else {
+                    if wasPending { studio.release(interrupted: true) }
+                    studio.pageOffset = swipe.offset(width: field.visible.width, available: studio.directions)
+                }
+            }
         }
     }
     private func end(_ location: CGPoint, _ time: Double) {
@@ -352,31 +436,52 @@ struct Stage: View {
                 motion.sample(location, at: time)
                 studio.finishDrag(
                     selected, overDock: field.bin.contains(location),
-                    velocity: motion.velocity(scale: field.scale), feeling: motion.feeling)
+                    velocity: motion.velocity(scale: field.scale), feeling: motion.feeling,
+                    viewport: studio.onFrame ? nil : field.screen, screenScale: field.scale)
             } else if studio.game.continuingCall(near: p) {
-                studio.game.call(to: p)
+                studio.call(to: p)
             } else {
-                studio.game.tap(selected)
+                studio.tap(selected)
             }
         } else if let start {
             motion.sample(location, at: time)
-            let tap = !studio.game.pressing && start.distance(to: location) < 7
-            studio.game.release(velocity: motion.velocity(scale: field.scale))
+            if !studio.game.pressing && !studio.onFrame {
+                swipe.update(from: start, to: location)
+                if !swipe.isPending {
+                    studio.release()
+                    if let direction = swipe.destination(
+                        width: field.visible.width,
+                        speed: motion.velocity(scale: 1).x, available: studio.directions)
+                    {
+                        turnPage(direction)
+                    } else {
+                        rewind()
+                    }
+                    return
+                }
+            }
+            let tap = !studio.game.pressing && start.distance(to: location) < Swipe.slop
+            studio.release(velocity: motion.velocity(scale: field.scale))
             if tap && !moved {
                 if studio.onFrame && field.photoRect.contains(start) {
                     if field.photoRect.contains(location) { selectPhoto() }
-                } else {
-                    studio.game.call(to: p)
+                } else if studio.onFrame || field.rect.contains(start) {
+                    studio.call(to: p)
                 }
             }
         }
     }
+    private func rewind() {
+        withAnimation(quiet ? nil : .easeOut(duration: 0.15)) { studio.pageOffset = 0 }
+    }
+
     private func cancel() {
-        studio.game.cancelTouch(); studio.draft?.stroke = []
+        rewind()
+        studio.release(interrupted: true); studio.draft?.stroke = []
         clear()
     }
     private func clear() {
-        motion = TouchTrace()
+        motion = TouchTrace(); swipe = Swipe(); tip = nil
         cameraStart = nil; start = nil; selected = nil; dragStarted = false; moved = false; overBox = false
     }
 }
@@ -386,7 +491,8 @@ struct Stage: View {
         let move: (CGPoint, Double) -> Void
         let end: (CGPoint, Double) -> Void
         let cancel: () -> Void
-        let zoom: (Double, CGSize) -> Void
+        let zoom: (Double, CGSize, CGPoint) -> Void
+        let committed: () -> Bool
 
         func makeUIView(context: Context) -> Surface {
             let v = Surface()
@@ -399,21 +505,28 @@ struct Stage: View {
         final class Surface: UIView {
             var events: FingerSurface?
             private var pair: (CGPoint, Double)?
+            private var primary: UITouch?
+            private var single = false
 
             private func update(_ touches: Set<UITouch>, _ event: UIEvent?) {
                 let active =
                     event?.touches(for: self)?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? []
-                if active.count >= 2 {
+                if active.count >= 2 && pair == nil && events?.committed() == true {
+                    single = true
+                }
+                if active.count >= 2 && !single {
                     let a = active.first!.location(in: self), b = active.dropFirst().first!.location(in: self)
                     let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
                     let d = max(1, a.distance(to: b))
                     if pair == nil { pair = (mid, d) }
                     if let (center, baseline) = pair {
-                        events?.zoom(d / baseline, CGSize(width: mid.x - center.x, height: mid.y - center.y))
+                        events?.zoom(
+                            d / baseline, CGSize(width: mid.x - center.x, height: mid.y - center.y), center)
                     }
-                } else if pair == nil, let t = touches.first {
-                    let p = t.location(in: self)
-                    events?.move(p, t.timestamp)
+                } else if pair == nil {
+                    if primary == nil && !single { primary = touches.first }
+                    guard let primary, touches.contains(primary) else { return }
+                    events?.move(primary.location(in: self), primary.timestamp)
                 }
             }
             override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -423,17 +536,19 @@ struct Stage: View {
                 update(touches, event)
             }
             override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-                if let touch = touches.first, pair == nil {
-                    events?.end(touch.location(in: self), touch.timestamp)
+                if let primary, touches.contains(primary), pair == nil {
+                    events?.end(primary.location(in: self), primary.timestamp)
+                    self.primary = nil
                 }
                 if event?.touches(for: self)?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }
                 ) == true {
                     return
                 }
-                if pair != nil { clear() }
+                if pair != nil { events?.cancel() }
+                primary = nil; pair = nil; single = false
             }
             override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { clear() }
-            private func clear() { events?.cancel(); pair = nil }
+            private func clear() { events?.cancel(); primary = nil; pair = nil; single = false }
         }
     }
 #endif

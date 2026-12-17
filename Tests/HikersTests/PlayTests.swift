@@ -73,6 +73,85 @@ private extension Simulation {
     }
 }
 
+@Test func carryingAroundACornerIsNotShaking() {
+    var trace = TouchTrace()
+    for frame in 0...48 {
+        let t = Double(frame) / 60
+        trace.sample(CGPoint(x: max(0, t - 0.4) * 600, y: min(t, 0.4) * 600), at: t)
+    }
+    #expect(trace.feeling == 0)
+}
+
+@Test(arguments: [30, 60, 120])
+func onlySustainedPlayChangesMood(rate: Int) {
+    var arc = TouchTrace(), correction = TouchTrace(), straight = TouchTrace(), diagonal = TouchTrace()
+    for frame in 0...rate {
+        let t = Double(frame) / Double(rate)
+        arc.sample(CGPoint(x: 200 * t, y: 100 * sin(t * Double.pi)), at: t)
+        correction.sample(CGPoint(x: max(0, min(t, 0.12 - t)) * 900, y: 0), at: t)
+        let x = 40 * sin(t * 6 * Double.pi)
+        straight.sample(CGPoint(x: x, y: 0), at: t)
+        diagonal.sample(CGPoint(x: x / sqrt(2), y: x / sqrt(2)), at: t)
+    }
+    #expect(arc.feeling == 0)
+    #expect(correction.feeling == 0)
+    #expect(straight.feeling > 0.4)
+    #expect(abs(diagonal.feeling - straight.feeling) < 0.01)
+}
+
+@Test(arguments: [30, 60, 120])
+func gentlePlayFeelsTheSameAfterLeavingTheTray(rate: Int) {
+    for travel in [0.0, 350, 550] {
+        var trace = TouchTrace()
+        for sample in -rate / 2...rate {
+            let t = Double(sample) / Double(rate)
+            let point =
+                t < 0 ? CGPoint(x: 0, y: -2 * t * travel) : CGPoint(x: 35 * sin(t * 2 * Double.pi), y: 0)
+            trace.sample(point, at: t)
+        }
+        #expect(trace.feeling < -0.5)
+    }
+}
+
+@Test func carryingFriendsToTheBottomDoesNotStoreAPhantomThrow() {
+    let floor = path(300)
+    var g = Simulation(paths: [floor], aspect: 1, seed: 3)
+    for (kind, x) in [(Kind.red, 50.0), (.yellow, 185), (.green, 245)] {
+        g.add(kind, at: floor.at(x))
+        g.actors[g.actors.count - 1].wait = 8
+    }
+    g.grab(1)
+    g.drag(to: CGPoint(x: 185, y: 240))
+    g.run(22)
+    g.drag(to: CGPoint(x: 245, y: 180))
+    g.run(55)
+    #expect(g.held == [1, 2, 3])
+    for frame in 0...160 {
+        g.drag(to: CGPoint(x: 245, y: 180 + Double(frame) * 1.4))
+        g.step()
+    }
+    g.run(60)
+    #expect(g.held == [1, 2, 3])
+    for (top, bottom) in zip(g.actors, g.actors.dropFirst()) {
+        #expect(abs(bottom.position.y - top.position.y - Hand.link) < 1)
+    }
+    g.release()
+    #expect(g.actors.allSatisfy { abs($0.velocity.y) < 1 })
+}
+
+@Test func aSingleCallInvitesSomeoneWhoCanActuallyApproach() {
+    let floor = path(300)
+    var missed = 0
+    for seed in 1...64 {
+        var g = Simulation(paths: [floor], aspect: 1, seed: UInt64(seed))
+        g.add(.red, at: floor.at(45))
+        g.add(.yellow, at: floor.at(310))
+        g.call(to: CGPoint(x: 310, y: 200))
+        if !g.actors[0].responding { missed += 1 }
+    }
+    #expect(missed == 0)
+}
+
 @Test func palmCatchesOnlyOneAndYieldsToTheGround() {
     var game = Simulation(paths: [path(310)], aspect: 1, seed: 15)
     let p = CGPoint(x: 200, y: 205)
@@ -122,6 +201,64 @@ private extension Simulation {
     #expect(game.actors.allSatisfy { $0.settled && !$0.responding })
 }
 
+@Test(arguments: [true, false])
+func friendsCanGatherAcrossALandscapePhoto(towardRight: Bool) {
+    let wide = Ridge([CGPoint(x: 20, y: 300), CGPoint(x: 780, y: 300)])!
+    let target = wide.at(towardRight ? 690 : 110)
+    for seed in 1...12 {
+        var game = Simulation(paths: [wide], aspect: 2, seed: UInt64(seed))
+        for (i, kind) in [Kind.green, .red, .yellow, .green, .red].enumerated() {
+            let x = 52.0 + 43 * Double(i)
+            game.add(kind, at: wide.at(towardRight ? x : game.size.width - x))
+            game.actors[i].wait = 3
+        }
+        var gathered = false
+        for frame in 0..<1200 {
+            if [0, 9, 18].contains(frame) { game.call(to: target) }
+            game.step()
+            if game.actors.filter({ abs($0.position.x - target.x) < 105 }).count >= 3 {
+                gathered = true
+                break
+            }
+        }
+        #expect(gathered, "seed \(seed)")
+    }
+}
+
+@Test func aSavedWalkResumesWithoutTheTapSequence() throws {
+    let floor = path(250)
+    var game = Simulation(paths: [floor], aspect: 1, seed: 1)
+    game.add(.red, at: floor.at(60))
+    game.call(to: floor.at(280))
+    let encoded = try JSONEncoder().encode(game)
+    var state = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(state["signal"] == nil)
+    state["signal"] = ["tick": 0, "point": [280, 250], "count": 1, "invited": [1]]
+    let saved = try JSONSerialization.data(withJSONObject: state)
+    let resumed = try JSONDecoder().decode(Simulation.self, from: saved)
+    #expect(resumed.isRestorable && resumed.ripple == nil)
+    #expect(resumed.actors == game.actors)
+}
+
+@Test func interruptingACallKeepsTheWalkButEndsTheTapSequence() {
+    let floor = path(250)
+    var game = Simulation(paths: [floor], aspect: 1, seed: 1)
+    game.add(.red, at: floor.at(60))
+    let p = floor.at(280)
+    game.call(to: p)
+    game.cancelTouch()
+    #expect(!game.continuingCall(near: p))
+    #expect(game.actors[0].responding && game.actors[0].goal == p)
+    game.call(to: p)
+    game.grab(1)
+    #expect(game.ripple == nil)
+    game.cancelTouch()
+    game.call(to: p)
+    game.touchSpace(at: p, moving: false)
+    game.run(Hand.holdTicks)
+    #expect(game.pressing && game.ripple == nil)
+}
+
 @Test func invitedWalkersLookBeforeDropping() {
     let cat = Backdrop.cat.paths
     var game = Simulation(paths: cat, aspect: 852.0 / 1846, seed: 11)
@@ -149,6 +286,27 @@ private extension Simulation {
     let first = (1...128).map { responder(UInt64($0)) }
     #expect(first == (1...128).map { responder(UInt64($0)) })
     #expect((80..<128).contains(first.filter { $0 == .green }.count))
+}
+
+@Test(arguments: [false, true])
+func onlyWalkersWithARouteNoticeTheTent(dropped: Bool) {
+    let lanes = [path(130), path(260)]
+    var missed = 0
+    for seed in 1...64 {
+        var game = Simulation(paths: lanes, aspect: 1, seed: UInt64(seed))
+        game.add(.green, at: lanes[0].at(185))
+        game.add(.red, at: lanes[1].at(80))
+        for i in game.actors.indices { game.actors[i].wait = 5 }
+        let site = lanes[1].at(185)
+        if dropped {
+            game.drop(.tent, at: site.offset(0, -40))
+            game.run(30)
+        } else {
+            game.add(.tent, at: site)
+        }
+        if game.actors[0].target != nil || game.actors[1].target != 3 { missed += 1 }
+    }
+    #expect(missed == 0)
 }
 
 @Test func quirksAndDyeSurviveSavingMovingUndoAndInterruptedPlay() throws {
