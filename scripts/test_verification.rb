@@ -102,6 +102,53 @@ class VerificationTest < Minitest::Test
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
   end
 
+  def run_device(action, env = {})
+    executable("xcrun", 'if test "$1" = devicectl; then echo "$*" >> "$HOME/device-commands"; fi')
+    @output, status = Open3.capture2e(@env.merge("DEVICE_ID" => "test-phone").merge(env),
+                                     "sh", SIMULATOR, action, chdir: @root)
+    status.success?
+  end
+
+  def test_device_keeps_debug_build
+    assert run_device("device"), @output
+    assert_includes File.read("#{@root}/args"), "-configuration Debug"
+    assert_includes File.read("#{@root}/device-commands"), "build/ios/Build/Products/Debug-iphoneos/"
+  end
+
+  def test_device_release_checks_the_published_candidate_before_installing
+    executable("git", <<~'SH')
+      case "$1" in
+        symbolic-ref) echo "${BRANCH:-release/test}" ;;
+        status) test ! -e dirty || echo " M App/Application.xcconfig" ;;
+        rev-parse) echo abc123 ;;
+        ls-remote)
+          test "$4" = refs/heads/release/test
+          printf '%s\t%s\n' "${REMOTE:-abc123}" "$4" ;;
+        *) exit 2 ;;
+      esac
+    SH
+    action = "device-release"
+    refute run_device(action, "BRANCH" => "develop")
+    refute run_device(action, "BRANCH" => "release/one/two")
+    refute run_device(action, "REMOTE" => "outdated")
+    refute File.exist?("#{@root}/args")
+    refute run_device(action, "RESULT" => "1")
+    refute run_device(action, "HISTORY" => "#{@root}/dirty")
+    assert_includes @output, "未コミット"
+    refute File.exist?("#{@root}/device-commands")
+
+    File.delete("#{@root}/dirty")
+    assert run_device(action), @output
+    assert_includes @output, "release/test (abc123)"
+    args = File.read("#{@root}/args")
+    assert_includes args, "-configuration Release"
+    assert_includes args, "-allowProvisioningUpdates"
+    refute_includes args, "CODE_SIGNING_ALLOWED=NO"
+    commands = File.readlines("#{@root}/device-commands", chomp: true)
+    assert_equal ["devicectl device install app --device test-phone build/device-release/Build/Products/Release-iphoneos/TinyHikers.app",
+                  "devicectl device process launch --device test-phone com.satter0827.TinyHikers"], commands
+  end
+
   def diagnostic_event
     { time: Time.now.to_i * 1000, version: "1.0", build: "5", platform: "mac", os: "15.2.1",
       session: "11111111-1111-1111-1111-111111111111", operation: "22222222-2222-2222-2222-222222222222",

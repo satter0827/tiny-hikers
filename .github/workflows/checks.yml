@@ -2,8 +2,17 @@ name: Repository checks
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
+    branches: [develop, main]
+    types: [opened, reopened, synchronize, edited]
+
+concurrency:
+  group: repository-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 permissions:
   contents: read
@@ -36,5 +45,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Check the release branch
+        if: github.base_ref == 'main'
+        env:
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          test "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY"
+          [[ "$GITHUB_HEAD_REF" =~ ^release/[^/]+$ ]]
       - name: Verify both platforms
         run: test "${{ needs.mac.result }}" = success && test "${{ needs.iphone.result }}" = success

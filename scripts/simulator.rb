@@ -30,7 +30,7 @@ end
 def devices
   runtimes = read_json(*SIMCTL, "list", "devices", "available", "-j").fetch("devices")
   runtimes.keys.grep(/\.iOS-/).sort_by { |key| key.scan(/\d+/).map(&:to_i) }.reverse.flat_map do |key|
-    runtimes.fetch(key)
+    runtimes.fetch(key).map { |device| device.merge("runtime" => key.split(".").last) }
   end
 end
 
@@ -59,6 +59,7 @@ def with_simulator
 
     # The previous owner may have shut down the device while we waited.
     state = devices.find { |d| d["udid"] == id }&.fetch("state")
+    puts "Simulator: #{phone['name']} (#{phone['runtime']})"
     Verification.check_interrupt
     begin
       if state == "Shutdown"
