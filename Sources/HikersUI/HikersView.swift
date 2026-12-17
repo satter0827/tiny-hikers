@@ -24,7 +24,11 @@ public struct HikersView: View {
     @ViewState private var ticker = Timer.publish(
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
     ).autoconnect()
-    private static let temporary = ProcessInfo.processInfo.arguments.contains("-volatile-world")
+    #if DEBUG
+        private static let temporary = ProcessInfo.processInfo.arguments.contains("-volatile-world")
+    #else
+        private static let temporary = false
+    #endif
     private static let diagnostics = Diagnostics(
         directory: URL.applicationSupportDirectory.appending(
             path: temporary
@@ -32,7 +36,8 @@ public struct HikersView: View {
             directoryHint: .isDirectory))
     @ViewState private var showingDiagnostics = false
     private static let checkpointInterval = 5.0
-    @ViewState private var studio: Studio
+    @ViewState private var media: MediaSession
+    private var studio: Studio { media.studio }
     @AppStorage("sound") private var audible = false
     @ViewState private var sound = Sound()
     @ViewState private var tray: Int?
@@ -43,31 +48,28 @@ public struct HikersView: View {
     @ViewState private var selection: PhotosPickerItem?
     @ViewState private var files = false
     @ViewState private var photos = false
-    @ViewState private var library = PhotoLibrary()
-    @ViewState private var revision = 0
-    @ViewState private var nearby: [Int: String] = [:]
     @ViewState private var photoSources = false
     @ViewState private var reset = false
-    @ViewState private var task: Task<Void, Never>?
-    @ViewState private var loading = false
-    @ViewState private var previewImage: CGImage?
-    @ViewState private var exporting = false
-    @ViewState private var saving = false
     @ViewState private var choosingShare = false
-    @ViewState private var shared: Delivery?
-    @ViewState private var message: String?
     @ViewState private var lastCheckpoint = 0.0
     @ViewState private var saveFailed = false
     @ViewState private var pulse = 0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
-    private var busy: Bool { loading || exporting || saving || shared != nil }
+    private var busy: Bool { media.busy }
+    private var message: String? {
+        get { media.message }
+        nonmutating set { media.message = newValue }
+    }
+
+    private func refreshLibrary() {
+        if media.refreshLibrary() { dismissTools() }
+    }
 
     public init() {
         _ = ExportFiles.current
-        let arguments = ProcessInfo.processInfo.arguments
         var fixed: Date?
         #if DEBUG
-            if arguments.contains("-volatile-world"),
+            if Self.temporary,
                 let iso = ProcessInfo.processInfo.environment["TEST_SKY_DATE"]
             {
                 fixed = ISO8601DateFormatter().date(from: iso)
@@ -75,15 +77,15 @@ public struct HikersView: View {
         #endif
         _clock = State(initialValue: SkyClock(fixed: fixed))
         var store: WorldStore? = .local
-        if arguments.contains("-volatile-world") { store = nil }
         #if DEBUG
+            if Self.temporary { store = nil }
             if let key = ProcessInfo.processInfo.environment["TEST_PLAYGROUND"],
                 let id = UUID(uuidString: key)
             {
                 store = WorldStore(directory: URL.temporaryDirectory.appending(path: id.uuidString))
             }
         #endif
-        _studio = State(initialValue: Studio(store: store, diagnostics: Self.diagnostics))
+        _media = State(initialValue: MediaSession(store: store, diagnostics: Self.diagnostics))
         if store?.directory != WorldStore.local.directory {
             _localSky = AppStorage(
                 wrappedValue: false, "localSky", store: UserDefaults(suiteName: "PlaygroundTests"))
@@ -93,11 +95,20 @@ public struct HikersView: View {
     }
 
     public var body: some View {
+        @Bindable var media = media
         GeometryReader { outer in
             GeometryReader { proxy in
                 fieldView(proxy.size, insets: outer.safeAreaInsets)
             }.ignoresSafeArea()
         }
+        #if os(iOS)
+            .accessibilityHidden(phase != .active && media.containsPersonalImage)
+            .overlay {
+                if phase != .active && media.containsPersonalImage {
+                    ink.ignoresSafeArea().transition(.identity).accessibilityHidden(true)
+                }
+            }
+        #endif
         .background(ink.ignoresSafeArea()).preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
@@ -127,7 +138,11 @@ public struct HikersView: View {
             if new == .active { clock.activate(local: localSky, zone: zone) }
             if new == .background { clock.stop() }
             studio.interrupt()
-            if new != .active { checkpoint(.phase); sound.stop() } else { refreshLibrary() }
+            if new != .active {
+                checkpoint(.phase); sound.stop()
+            } else {
+                studio.retryRestore(); refreshLibrary()
+            }
             Trace(Self.diagnostics).record(
                 new == .active ? .active : new == .background ? .background : .inactive,
                 .notice, Evidence(tick: studio.game.tick))
@@ -142,12 +157,12 @@ public struct HikersView: View {
         .onChange(of: selection) {
             guard let item = selection else { return }
             selection = nil
-            library.refresh()
-            if let id = item.itemIdentifier, library.contains(id) {
-                openAsset(id)
+            media.library.refresh()
+            if let id = item.itemIdentifier, media.library.contains(id) {
+                media.openAsset(id)
                 return
             }
-            load {
+            media.load {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw MediaError.photo
                 }
@@ -156,14 +171,15 @@ public struct HikersView: View {
         }
         .photosPicker(isPresented: $photos, selection: $selection, matching: .images, photoLibrary: .shared())
         .task {
+            if studio.waitingForStorage { message = playText("error.restore") }
             refreshLibrary()
-            for await _ in library.changes { refreshLibrary() }
+            for await _ in media.library.changes { refreshLibrary() }
         }
-        .task(id: revision) { await prefetch() }
-        .onChange(of: studio.world.state.id) { preparePages() }
+        .task(id: media.revision) { await media.prefetch() }
+        .onChange(of: studio.world.state.id) { media.preparePages() }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
-            case .success(let url): openFile(url)
+            case .success(let url): media.openFile(url)
             case .failure(let error):
                 Trace(Self.diagnostics).record(.photoFailed, .error, reason: .picker, error: error)
                 message = playText("error.open")
@@ -174,11 +190,11 @@ public struct HikersView: View {
             .dropDestination(for: URL.self) { items, _ in
                 guard !busy, !studio.reviewing, studio.draft == nil, let url = items.first, url.isFileURL
                 else { return false }
-                openFile(url); return true
+                media.openFile(url); return true
             }
             .overlay(alignment: .bottom) {
-                if let shared {
-                    Sharing(item: shared, finish: endSharing).onDisappear {
+                if let shared = media.shared {
+                    Sharing(item: shared, finish: media.endSharing).onDisappear {
                         shared.trace?.record(.shareDismissed)
                     }.frame(width: 1, height: 1).id(shared.id)
                 }
@@ -186,8 +202,10 @@ public struct HikersView: View {
         #else
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
-            .sheet(item: $shared) { item in
-                Sharing(item: item, finish: endSharing).onDisappear { item.trace?.record(.shareDismissed) }
+            .sheet(item: $media.shared) { item in
+                Sharing(item: item, finish: media.endSharing).onDisappear {
+                    item.trace?.record(.shareDismissed)
+                }
             }
         #endif
         .sheet(isPresented: $showingDiagnostics) {
@@ -209,7 +227,7 @@ public struct HikersView: View {
             )
         ) {
             Button(playText("recovery.start"), role: .destructive) {
-                if let id = studio.recoveryAsset, !accessible(id) {
+                if let id = studio.recoveryAsset, !media.accessible(id) {
                     studio.resolveRecovery(accept: false)
                     message = playText("error.open")
                 } else {
@@ -234,7 +252,7 @@ public struct HikersView: View {
             Text(playText(studio.recovering ? "recovery.details" : "reset.details"))
         }
         .onDisappear {
-            studio.interrupt(); checkpoint(.exit); cancelTask(); shared = nil; sound.stop()
+            studio.interrupt(); checkpoint(.exit); media.cancelTask(); media.shared = nil; sound.stop()
             Trace(Self.diagnostics).record(.disappeared)
         }
     }
@@ -271,7 +289,10 @@ public struct HikersView: View {
             if studio.onFrame { backdrop(field, area: area, insets: insets) }
             Stage(
                 studio: studio, field: field, day: clock.sky.almanac, overBox: $overBox,
-                selectPhoto: selectPhoto, floating: floating, location: location, turnPage: turnPage
+                selectPhoto: selectPhoto, floating: floating, location: location,
+                turnPage: { direction in
+                    dismissTools(); media.turnPage(direction)
+                }
             )
             VStack(spacing: 0) {
                 if !inspect {
@@ -360,28 +381,28 @@ public struct HikersView: View {
             .coordinateSpace(name: "field")
             .disabled(busy)
             .overlay {
-                if loading, let previewImage {
+                if media.loading, let previewImage = media.previewImage {
                     ZStack(alignment: .bottom) {
                         ink
                         Image(decorative: previewImage, scale: 1).resizable().scaledToFit().frame(
                             maxHeight: .infinity)
                         HStack {
                             ProgressView()
-                            Button(playText("cancel")) { cancelTask() }.frame(minHeight: 44)
+                            Button(playText("cancel")) { media.cancelTask() }.frame(minHeight: 44)
                         }.padding(.horizontal).background(ink, in: Capsule()).padding(.bottom, safe)
                     }
-                } else if loading || exporting || saving {
+                } else if media.busy && media.shared == nil {
                     ZStack {
                         Color.black.opacity(0.32)
                         VStack(spacing: 16) {
                             ProgressView()
                             Text(
-                                loading
+                                media.loading
                                     ? playText("progress.paths")
-                                    : saving ? playText("progress.save") : playText("progress.export"))
-                            if !saving {
+                                    : media.saving ? playText("progress.save") : playText("progress.export"))
+                            if !media.saving {
                                 Button(playText("cancel")) {
-                                    cancelTask()
+                                    media.cancelTask()
                                 }.buttonStyle(.bordered)
                             }
                         }.padding(24).background(ink, in: RoundedRectangle(cornerRadius: 18))
@@ -575,121 +596,7 @@ public struct HikersView: View {
 
     private func chooseFromLibrary() {
         Task {
-            await library.request(); photos = true
-        }
-    }
-
-    private var fixtures: [Backdrop] {
-        #if DEBUG
-            if ProcessInfo.processInfo.environment["TEST_PLAYGROUND"].flatMap(UUID.init(uuidString:)) != nil {
-                return [.flan, .cat, .dogs]
-            }
-        #endif
-        return []
-    }
-
-    private func accessible(_ id: String) -> Bool {
-        fixtures.contains { $0.rawValue == id } || library.contains(id)
-    }
-
-    private func refreshLibrary() {
-        // Opening the empty frame or a directly imported file needs no library enumeration.
-        guard studio.asset != nil || studio.pendingRestore?.asset != nil || studio.recoveryAsset != nil else {
-            return
-        }
-        if fixtures.isEmpty { library.refresh() }
-        if let id = studio.asset, !accessible(id) {
-            if loading { cancelTask() }
-            checkpoint(.phase)
-            studio.hideUnavailablePhoto()
-            dismissTools()
-        }
-        preparePages()
-    }
-
-    private func preparePages() {
-        if !studio.sampling, !busy, let id = studio.pendingRestore?.asset, accessible(id) {
-            openAsset(id)
-        }
-        revision += 1
-    }
-
-    private func prefetch() async {
-        nearby = [:]
-        studio.neighbors = [:]; studio.directions = []
-        guard !studio.sampling, let id = studio.asset else { return }
-        if let index = fixtures.firstIndex(where: { $0.rawValue == id }) {
-            for d in [-1, 1] where fixtures.indices.contains(index + d) {
-                let sample = fixtures[index + d]
-                nearby[d] = sample.rawValue
-                studio.neighbors[d] = Artwork.background(sample)
-            }
-        } else {
-            nearby = library.adjacent(to: id)
-        }
-        studio.directions = Set(nearby.keys)
-        await withTaskGroup(of: (Int, CGImage?).self) { group in
-            for (direction, key) in nearby where studio.neighbors[direction] == nil {
-                group.addTask { [library] in (direction, try? await library.image(key)) }
-            }
-            for await (direction, image) in group {
-                guard !Task.isCancelled, studio.asset == id, !studio.sampling else { return }
-                studio.neighbors[direction] = image
-            }
-        }
-    }
-
-    private func turnPage(_ direction: Int) {
-        guard !busy, let id = nearby[direction], studio.directions.contains(direction) else {
-            studio.pageOffset = 0; return
-        }
-        dismissTools()
-        openAsset(id, preview: studio.neighbors[direction])
-    }
-
-    private func openAsset(_ id: String, preview: CGImage? = nil) {
-        cancelTask()
-        if let sample = fixtures.first(where: { $0.rawValue == id }) {
-            studio.importPhoto(Artwork.background(sample), original: nil, paths: sample.paths, asset: id)
-            studio.pageOffset = 0
-            return
-        }
-        let source = studio.world.state.id
-        let trace = Trace(Self.diagnostics)
-        trace.record(.photoStarted, .notice, reason: .picker)
-        loading = true
-        task = Task {
-            defer { if !Task.isCancelled { loading = false; previewImage = nil; studio.pageOffset = 0 } }
-            var stage = Reason.decode
-            do {
-                let image: CGImage
-                if let preview {
-                    image = preview
-                } else {
-                    image = try await Trace.$current.withValue(trace) { try await library.image(id) }
-                }
-                try Task.checkCancellation()
-                guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
-                previewImage = image
-                stage = .layout
-                var paths = [Ridge]()
-                if try studio.needsAnalysis(image, asset: id) {
-                    stage = .vision
-                    paths = try await trace.measure("Photo analysis") { try await Photo.analyze(image).paths }
-                }
-                try Task.checkCancellation()
-                guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
-                Trace.$current.withValue(trace) {
-                    studio.importPhoto(image, original: nil, paths: paths, asset: id)
-                }
-            } catch {
-                if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage)
-                    return
-                }
-                trace.record(.photoFailed, .error, reason: stage, error: error)
-                message = playText("error.open")
-            }
+            await media.library.request(); photos = true
         }
     }
 
@@ -697,8 +604,8 @@ public struct HikersView: View {
         dismissTools()
         #if DEBUG
             // Exercise the real import and relaunch path without access to a tester's photo library.
-            if !fixtures.isEmpty {
-                openAsset(Backdrop.flan.rawValue)
+            if !media.fixtures.isEmpty {
+                media.openAsset(Backdrop.flan.rawValue)
                 return
             }
         #endif
@@ -924,178 +831,7 @@ public struct HikersView: View {
             ).frame(minHeight: 48)
         }.padding(.horizontal, 16).frame(maxWidth: 620).frame(maxWidth: .infinity).background(ink)
     }
-    private func openFile(_ url: URL) {
-        load(original: url) {
-            guard url.isFileURL else { throw MediaError.photo }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return try Data(contentsOf: url)
-        }
-    }
-
-    private func cancelTask() {
-        task?.cancel()
-        task = nil
-        loading = false; previewImage = nil; studio.pageOffset = 0
-        exporting = false
-    }
-
-    private func load(original: URL? = nil, _ data: @escaping @Sendable () async throws -> Data) {
-        cancelTask()
-        loading = true
-        let trace = Trace(Self.diagnostics)
-        let source = original == nil ? Reason.picker : .file
-        trace.record(.photoStarted, .notice, reason: source)
-        task = Task {
-            var stage = source
-            defer { if !Task.isCancelled { loading = false } }
-            do {
-                try Task.checkCancellation()
-                let bytes = try await data()
-                stage = .decode
-                let (photo, key) = try await trace.measure("Photo analysis") {
-                    try await Photo.openFile(bytes)
-                }
-                try Task.checkCancellation()
-                Trace.$current.withValue(trace) {
-                    studio.importPhoto(
-                        photo.image, original: original, paths: photo.paths,
-                        key: key)
-                }
-            } catch {
-                if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage); return
-                }
-                trace.record(.photoFailed, .error, reason: stage, error: error)
-                if !Task.isCancelled { message = playText("error.open") }
-            }
-        }
-    }
-
     private func export(_ kind: Output, share: Bool = false) {
-        guard studio.reviewing, !busy, let image = studio.world.image else { return }
-        studio.playing = false
-        let renderer = SceneRenderer(image, reduceMotion: reduceMotion)
-        let frames = studio.clip
-        let frame = studio.index
-        let effects = audible
-        exporting = true
-        let trace = Trace(Self.diagnostics)
-        trace.record(
-            .exportStarted, .notice, reason: kind == .video ? .video : .photo,
-            Evidence(tick: studio.game.tick, count: frames.count, sound: effects, share: share))
-        task = Task {
-            var stage = Reason.directory
-            defer { if !Task.isCancelled { exporting = false } }
-            do {
-                let item = try Delivery(kind, trace: trace)
-                var handedOff = false
-                defer { if !handedOff { item.discard() } }
-                stage = .render
-                try await trace.measure("Encode") {
-                    try await Export(renderer, frames: frames).write(
-                        kind, to: item.url, sound: effects, frame: frame)
-                }
-                try Task.checkCancellation()
-                if share {
-                    trace.record(.sharePresented, reason: .share)
-                    shared = item
-                    handedOff = true
-                } else {
-                    // Once the system owns the save, it controls cancellation.
-                    stage = .save
-                    saving = true
-                    exporting = false
-                    defer { saving = false }
-                    if try await item.save(protecting: studio.original) {
-                        trace.record(.delivered, .notice, reason: .save)
-                        message = kind == .video ? playText("saved.video") : playText("saved.photo")
-                    } else {
-                        trace.record(.cancelled, reason: .save)
-                    }
-                }
-            } catch is Delivery.OriginalFile {
-                trace.record(.rejected, .notice, reason: .original)
-                message = playText("error.original")
-            } catch MediaError.permission {
-                trace.record(.rejected, .notice, reason: .permission)
-                message = playText("error.permission", playText("app.name"))
-            } catch {
-                if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage); return
-                }
-                if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
-                if !Task.isCancelled { message = share ? playText("error.export") : playText("error.save") }
-            }
-        }
-    }
-
-    private func endSharing(_ item: Delivery, _ failed: Bool) {
-        guard item.finishSharing(current: &shared) else { return }
-        if failed { message = playText("error.share") }
-    }
-}
-
-private struct DiagnosticReport: Transferable {
-    let data: Data
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .json) { $0.data }
-            .suggestedFileName("Photokotoko-diagnostics.json")
-    }
-}
-
-private struct DiagnosticPanel: View {
-    let diagnostics: Diagnostics
-    @Environment(\.dismiss) private var dismiss
-    @State private var report: DiagnosticReport?
-    @State private var confirming = false
-    @State private var failure = false
-    @State private var deleted = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(playText("report.title")).font(.title2.bold())
-                Spacer()
-                Button(playText("close")) { dismiss() }.accessibilityIdentifier("closeDiagnostics")
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(playText("report.details"))
-                    Text(playText("report.privacy")).foregroundStyle(.secondary)
-                    if deleted {
-                        Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
-                    } else if report == nil {
-                        ProgressView(playText("report.loading"))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let report {
-                ShareLink(item: report, preview: SharePreview(playText("report.title"))) {
-                    Label(playText("report.share"), systemImage: "square.and.arrow.up").frame(
-                        maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
-                Button(playText("report.delete"), role: .destructive) { confirming = true }
-                    .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
-                    .confirmationDialog(
-                        playText("report.confirm"), isPresented: $confirming, titleVisibility: .visible
-                    ) {
-                        Button(playText("report.clear"), role: .destructive) {
-                            Task {
-                                do {
-                                    try await diagnostics.clear()
-                                    deleted = true; self.report = nil
-                                } catch { failure = true }
-                            }
-                        }
-                        Button(playText("cancel"), role: .cancel) {}
-                    }
-            }
-        }.padding(20)
-            #if os(macOS)
-                .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
-            #endif
-            .task { report = DiagnosticReport(data: await diagnostics.snapshot()) }
-            .alert(playText("report.error"), isPresented: $failure) { Button(playText("close")) {} }
+        media.export(kind, share: share, reduceMotion: reduceMotion, audible: audible)
     }
 }

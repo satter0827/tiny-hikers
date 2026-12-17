@@ -347,20 +347,6 @@ func sideThrowCanBeUndone(_ kind: Kind, view: CGRect) throws {
     }
 }
 
-@Test func earlierSavesFinishTheReturnWithoutBringingGearBack() throws {
-    let path = platform(20, 360, 230)
-    var game = Simulation(paths: [path], aspect: 1, seed: 14)
-    game.drop(.red, at: CGPoint(x: 200, y: 385))
-    game.actors[0].peril = .returning(
-        Homecoming(
-            style: .souvenir, groupSlot: nil, start: game.actors[0].position,
-            end: Ground(index: 0, point: path.at(200)), host: nil, gift: .tent, elapsed: 100, duration: 101))
-    var resumed = try JSONDecoder().decode(Simulation.self, from: JSONEncoder().encode(game))
-    #expect(resumed.isRestorable)
-    resumed.step()
-    #expect(resumed.actors.count == 1 && resumed.actors[0].settled)
-}
-
 @Test func rescueKeepsAStableDestinationWhenTheHelperWalksOntoABridge() throws {
     let left = platform(25, 120, 200), right = platform(230, 380, 200)
     var game = Simulation(paths: [left, right], aspect: 1, seed: 28)
@@ -375,7 +361,7 @@ func sideThrowCanBeUndone(_ kind: Kind, view: CGRect) throws {
     game.actors[2].peril = .returning(
         Homecoming(
             style: .rescue, groupSlot: nil, start: start, end: destination,
-            host: game.actors[1].id, gift: nil, elapsed: 5, duration: 124))
+            host: game.actors[1].id, elapsed: 5, duration: 124))
     game.step()
     try #require(game.isRestorable)
     game.edit([left, right])

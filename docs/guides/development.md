@@ -130,6 +130,8 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 `make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
 `make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` から検査の開始・終了時刻に収まる直近50件をまとめます。期間や履歴を確認できなければ、検査結果だけを出力します。複数のテストを含む場合は、失敗した操作の時刻と照合してください。
 
+共有された報告では、同じ操作番号の処理を順番に確認します。番号はその報告の中だけで有効です。以下は開発端末から取得した履歴を使う手順です。
+
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。写真を開く操作は `photoStarted` から始まり、保存が終わると `saved` と `committed` が続きます。輪郭を調べた場合は `terrainReady`、読み込めない記録の置き換えを確認した場合は `recoveryRequested` が残ります。取り消しや失敗は `cancelled`、`photoFailed`、`saveFailed` で確認できます。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
 3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの名前です。見本の `seed` は64ビット整数のまま扱います。

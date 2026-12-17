@@ -52,11 +52,20 @@ package final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
         return result
     }
 
-    package func image(_ id: String) async throws -> CGImage {
+    package enum Purpose {
+        case prefetch, display
+
+        var options: PHImageRequestOptions {
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = self == .display
+            options.deliveryMode = .highQualityFormat
+            return options
+        }
+    }
+
+    package func image(_ id: String, for purpose: Purpose) async throws -> CGImage {
         guard let (asset, _) = find(id) else { throw MediaError.photo }
-        let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = true
-        options.deliveryMode = .highQualityFormat
+        let options = purpose.options
         let stream = AsyncThrowingStream<Data, Error> { continuation in
             let request = PHImageManager.default().requestImageDataAndOrientation(
                 for: asset, options: options
