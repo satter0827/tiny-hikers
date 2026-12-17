@@ -59,6 +59,19 @@ public struct SceneRenderer: Sendable {
         for a in frame.actors where a.carriedBy != nil {
             draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
         }
+        for burst in frame.bursts {
+            let t = Double(frame.tick - burst.tick) / Double(Burst.duration)
+            c.saveGState()
+            c.setAlpha(max(0, 1 - t * t))
+            for i in 0..<(reduceMotion ? 4 : 10) {
+                let a = Double(i) * .pi * (reduceMotion ? 0.5 : 0.2)
+                let r = reduceMotion ? 12 : 12 + (1 - pow(1 - t, 3)) * (i.isMultiple(of: 2) ? 23 : 15)
+                let p = burst.point.offset(cos(a) * r, sin(a) * r)
+                c.setFillColor(red: 1, green: i.isMultiple(of: 2) ? 0.38 : 0.94, blue: 0.44, alpha: 1)
+                c.fill(CGRect(x: p.x - 2, y: p.y - 2, width: 5, height: 5))
+            }
+            c.restoreGState()
+        }
         c.restoreGState()
     }
 
@@ -90,6 +103,9 @@ public struct SceneRenderer: Sendable {
             if !quiet { h += sin(phase * 9) * 2 }
         case .idle:
             if a.kind.person && !quiet { h += sin(phase * 4) * 1.4 }
+        }
+        if let due = a.popAt, !quiet {
+            h *= 1 + 0.14 * (1 - Double(due - tick) / Double(Play.popInterval)).bounded(0, 1)
         }
         if a.kind == .spring && a.effect > 0 && !quiet { h -= sin(a.effect * 26) * 6 }
         if a.kind.person && a.id > 6 { h *= 0.91 + Double(a.id % 4) * 0.045 }

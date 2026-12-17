@@ -73,14 +73,6 @@
 "path.done" = "Done";
 "path.middle" = "Draw a Path Across the Middle";
 "path.remove" = "Erase Path %ld";
-"path.left" = "Left End of Path %ld";
-"path.right" = "Right End of Path %ld";
-"bridge.start" = "Choose where the bridge starts on a path.";
-"bridge.end" = "Drag to the other end of the bridge or tap its endpoint.";
-"bridge.cancel" = "Cancel Bridge Placement";
-"bridge.ends" = "Choose the two ends of the bridge on a path, one at a time.";
-"bridge.short" = "Choose a spot a little farther away.";
-"bridge.steep" = "The bridge is too steep. Choose a spot closer in height to the first one.";
 "rope.hint" = "Hang the rope from a path with room below it.";
 "limit.people" = "You can have up to %ld hikers. Put one away to add a new hiker.";
 "limit.toys" = "You can have up to %ld toys. Put one away to make room for another.";
@@ -91,6 +83,8 @@
 "kind.tent" = "Tent";
 "kind.ball" = "Ball";
 "kind.spring" = "Trampoline";
+"bridge.noGap" = "Drag the bridge over a gap and release when the yellow line appears.";
+"bridge.between" = "Connect paths %ld and %ld";
 "kind.bridge" = "Rope Bridge";
 "kind.seesaw" = "Seesaw";
 "kind.rope" = "Rope";

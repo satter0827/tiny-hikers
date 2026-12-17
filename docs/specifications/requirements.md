@@ -22,10 +22,10 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真を1枚ずつ表示し�
 | FR-003 | 足場を描き足したり、1本ずつ消したりできる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
 | FR-004 | 同じ色の隊員を見分けられ、好みや触れ方、仲間との距離で遊び方が変わる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
 | FR-005 | 直前の最大8秒を効果音とともに見返し、動画や写真を保存・共有できる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
-| FR-006 | 写真を動かさずに、呼ぶ、つまんで揺らす、投げる、道具を置く操作ができる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
+| FR-006 | 写真を動かさずに隊員を呼んだり揺らしたりでき、隊員や道具を投げると着地点がわかる | [実装済み](../engineering-log/2026-12-17-toy-play.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
 | FR-007 | 同じ仲間と写真を巡り、道と道具を写真ごとに残して再開できる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
-| FR-008 | 左右へ投げて片付け、下に落ちた隊員の救助と帰還を楽しめる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
-| FR-009 | 写真の形と仲間の位置を生かして、道具で遊んだりテントを行き来したりできる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
+| FR-008 | 隊員や道具を左右に投げて片付け、下に落ちた隊員の帰還を楽しめる | [実装済み](../engineering-log/2026-12-17-toy-play.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
+| FR-009 | 橋をドラッグして架け、段差を越えるパスや仕掛けの連鎖で遊べる | [実装済み](../engineering-log/2026-12-17-toy-play.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
 | FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |
 | NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |

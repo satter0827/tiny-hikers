@@ -40,7 +40,7 @@ The same hikers follow you. Each photo keeps its paths and toys. Save a replay b
 - **Get to know them.** Look for different decorations and stitching on hats of the same color. Compare a gentle sway with a spin.
 - **Call friends over.** Tap an empty spot to call a nearby hiker. Tap again to invite more. Choose **Gather Round!** in the menu to call the whole group.
 - **Lend a hand.** Press and hold on a path to block the way or in midair to catch a falling hiker.
-- **Pick up and toss.** Throw a hiker past either side of the screen to put them away. Use **Undo** to bring them back.
+- **Pick up and toss.** A short line and a yellow dot show where a hiker or toy will land. Toss one off either side of the screen to put it away. **Undo** brings it back. Toys that fall below the photo disappear. You can add them again from the tray.
 
 Pick up a hiker hanging from a ledge to rescue them. A friend might help, too. Hikers who fall out of the photo can parachute back or pop out of a tent. You can catch them on the way back.
 
@@ -52,12 +52,12 @@ Open **Toys** and tap an icon or drag it onto the photo. The tray hides while yo
 |---|---|
 | Rice Ball | Nearby hikers give chase. The one holding it runs off, and the rice ball disappears after the last bite. |
 | Tent | Hikers stroll and nap nearby. Put down a second tent and a hiker who goes inside will come out of a different one. |
-| Ball | Hikers play catch or snatch the ball. A lone hiker rolls it and gives chase. |
-| Trampoline | Land in the middle to bounce high or near an edge to fly sideways. |
-| Rope Bridge | Pick it up to see the paths. Drop it at one end, then drag to the other end or tap there. |
+| Ball | Hikers pass the ball between higher and lower paths. A lone hiker rolls the ball and chases it. |
+| Trampoline | Land in the middle to bounce high or near an edge to fly sideways. Even the same spot can give you an extra boost. |
+| Rope Bridge | Drag it over a gap and let go when a yellow line appears. Tap to bridge a gap near the center of the screen. |
 | Seesaw | A hiker may jump on the other end to launch a friend. |
 | Rope | Pick it up to see the paths. Hang it from a path with room below it. Tap a swinging hiker to let go and fly. |
-| Balloon | One gives a floaty jump, two hold a hiker in the air, and three lift them up. Tap a balloon to pop it. |
+| Balloon | One gives a floaty jump, two hold a hiker in the air, and three lift them up. Balloons pop one by one at the top of the photo. Tap one to pop it sooner. |
 
 Drag a rope or balloon to a hiker to hand it over. Tap a hiker holding a balloon to jump without letting go.
 
@@ -79,7 +79,7 @@ Choose × to return to the moment you opened Replay. Quitting the app clears the
 
 Use the top left button to switch between the whole photo and a filled screen. Pinch or drag with two fingers. On Mac, hold Option and drag to pan. Pause or resume at the top right. Tap the lower arrow to hide or show controls.
 
-In VoiceOver, use **Photo Playground** actions to find hikers by their hats and tap them. You can give a hiker a rope or a balloon when they’re ready to take it. While editing, draw a path across the middle or erase a numbered path. To build a bridge, choose the left or right end of a path for each end of the bridge.
+In VoiceOver, use **Photo Playground** actions to find hikers by their hats and tap them. You can give a hiker a rope or a balloon when they’re ready to take it. While editing, draw a path across the middle or erase a numbered path. Use the Rope Bridge actions to choose which two paths to connect.
 
 ## Continue playing or return to the white frame
 

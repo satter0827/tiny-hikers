@@ -327,9 +327,11 @@ import XCTest
         tap("Dogs", in: app)
         tap("tools", in: app)
         capture("playground")
-        tap("add-bridge", in: app)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.35)).tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)).tap()
+        let bridge = app.buttons["add-bridge"]
+        bridge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.15, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.76)))
+        assertStage("こびと4人、遊び道具4個", in: app)
+        tap("tools", in: app)
         tap("capture", in: app)
         XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["video"].exists)

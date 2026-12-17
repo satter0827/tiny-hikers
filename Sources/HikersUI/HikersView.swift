@@ -39,7 +39,6 @@ public struct HikersView: View {
     @ViewState private var motion = TouchTrace()
     @ViewState private var floating: Kind?
     @ViewState private var location = CGPoint.zero
-    @ViewState private var building = false
     @ViewState private var overBox = false
     @ViewState private var selection: PhotosPickerItem?
     @ViewState private var files = false
@@ -271,7 +270,7 @@ public struct HikersView: View {
         return ZStack {
             if studio.onFrame { backdrop(field, area: area, insets: insets) }
             Stage(
-                studio: studio, field: field, day: clock.sky.almanac, building: $building, overBox: $overBox,
+                studio: studio, field: field, day: clock.sky.almanac, overBox: $overBox,
                 selectPhoto: selectPhoto, floating: floating, location: location, turnPage: turnPage
             )
             VStack(spacing: 0) {
@@ -293,18 +292,7 @@ public struct HikersView: View {
                     .background(ink)
                     .frame(maxWidth: .infinity, alignment: margin == nil ? .center : .trailing)
                 } else if !studio.onFrame {
-                    if building {
-                        HStack(spacing: 0) {
-                            Text(playText(studio.anchor == nil ? "bridge.start" : "bridge.end"))
-                                .multilineTextAlignment(.center).padding(.leading, 16)
-                            Button {
-                                dismissTools()
-                            } label: {
-                                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(
-                                    Rectangle())
-                            }.accessibilityLabel(playText("bridge.cancel"))
-                        }.background(ink, in: Capsule()).padding(.bottom, 12)
-                    } else if let deleted = studio.deleted, studio.game.canAdd(deleted.kind),
+                    if let deleted = studio.deleted, studio.game.canAdd(deleted.kind),
                         studio.game.grabbed == nil
                     {
                         Button {
@@ -319,7 +307,7 @@ public struct HikersView: View {
                         .background(ink, in: Capsule()).padding(.bottom, 10)
                         .accessibilityIdentifier("undo")
                     }
-                    if !building && studio.game.grabbed == nil {
+                    if studio.game.grabbed == nil {
                         HStack {
                             Spacer()
                             Button {
@@ -332,7 +320,7 @@ public struct HikersView: View {
                             .accessibilityIdentifier("toggle-dock")
                         }.padding(.trailing, max(12, insets.trailing)).opacity(floating == nil ? 1 : 0)
                     }
-                    if (!collapsed && !building) || studio.game.grabbed != nil {
+                    if !collapsed || studio.game.grabbed != nil {
                         dock(field, bar: bar, side: dockWidth == nil ? side : 0, columns: columns)
                             .frame(width: dockWidth)
                             .padding(.trailing, dockWidth == nil ? 0 : side)
@@ -352,17 +340,6 @@ public struct HikersView: View {
             }
             if options { panel(field, area: area) }
             if let floating {
-                if floating.showsLandingShadow, field.visible.contains(location),
-                    let foot = studio.game.shadow(below: field.point(location), for: floating)
-                {
-                    Ellipse().fill(.black.opacity(0.45)).overlay(Ellipse().stroke(gold, lineWidth: 2))
-                        .frame(width: 31, height: 8)
-                        .position(
-                            x: field.rect.minX + foot.x * field.scale,
-                            y: field.rect.minY + foot.y * field.scale
-                        )
-                        .allowsHitTesting(false)
-                }
                 Group {
                     if floating.person {
                         let actor = studio.game.preview(
@@ -749,7 +726,7 @@ public struct HikersView: View {
     }
 
     private func dismissTools() {
-        building = false; studio.anchor = nil; tray = nil; floating = nil; motion = TouchTrace()
+        tray = nil; floating = nil; motion = TouchTrace()
     }
 
     private func dock(_ field: Field, bar: Double, side: Double, columns: Int) -> some View {
@@ -797,6 +774,19 @@ public struct HikersView: View {
                                     .isButton
                                 )
                                 .accessibilityAction { add(kind, at: nil, field: field) }
+                                .accessibilityActions {
+                                    if kind == .bridge {
+                                        let choices = studio.game.bridges(in: field.viewport)
+                                        ForEach(choices.indices, id: \.self) { i in
+                                            let choice = choices[i]
+                                            Button(
+                                                playText("bridge.between", choice.left + 1, choice.right + 1)
+                                            ) {
+                                                add(kind, at: choice.center, field: field)
+                                            }
+                                        }
+                                    }
+                                }
                         }
                     }
                     Divider().background(Color.blue.opacity(0.48))
@@ -852,12 +842,8 @@ public struct HikersView: View {
         _ kind: Kind, at p: CGPoint?, field: Field, velocity: CGPoint = .zero, feeling: Double = 0
     ) {
         guard studio.game.canAdd(kind) else { studio.place(kind); return }
-        if kind == .bridge {
-            tray = nil; building = true; studio.anchor = nil
-            if let p { studio.bridgePoint(p) }
-        } else {
-            studio.place(kind, at: p, viewport: field.viewport, velocity: velocity, feeling: feeling)
-        }
+        studio.place(
+            kind, at: p, viewport: field.viewport, velocity: velocity, feeling: feeling, scale: field.scale)
         pulse += 1
     }
 

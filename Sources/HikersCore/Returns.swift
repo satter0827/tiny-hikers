@@ -11,6 +11,7 @@ public struct Homecoming: Codable, Equatable, Sendable {
     public let start: CGPoint
     public internal(set) var end: Ground
     public let host: Int?
+    // Older saves can contain a return in progress. Its cargo is ignored.
     public let gift: Kind?
     public var elapsed: Int
     public let duration: Int
@@ -39,11 +40,6 @@ public enum Peril: Codable, Equatable, Sendable {
     }
 }
 
-struct LostGear: Codable, Sendable {
-    let kind: Kind
-    let tick: Int
-}
-
 extension Actor {
     func validMotion(in game: Simulation) -> Bool {
         func valid(_ g: Ground) -> Bool {
@@ -56,6 +52,10 @@ extension Actor {
                     || gear.kind == .rope && (0...gear.length).contains(length)),
                 kind.person || kind.loose, floor == nil, peril == nil
             else { return false }
+        }
+        if let popAt {
+            let last = game.tick + Play.popInterval * Play.balloonsPerPerson
+            guard kind == .balloon && (game.tick...last).contains(popAt) else { return false }
         }
         if let tether {
             guard
@@ -238,7 +238,7 @@ extension Simulation {
 
     private func beginReturn(
         _ a: inout Actor, style: ReturnStyle, end: Ground, start: CGPoint, frames: Int, host: Int? = nil,
-        gift: Kind? = nil, slot: Int? = nil
+        slot: Int? = nil
     ) {
         Trace.current?.record(
             .returnStarted,
@@ -246,7 +246,7 @@ extension Simulation {
         a.position = start; a.angle = 0; a.lastReturn = style
         a.peril = .returning(
             Homecoming(
-                style: style, groupSlot: slot, start: start, end: end, host: host, gift: gift, elapsed: 0,
+                style: style, groupSlot: slot, start: start, end: end, host: host, gift: nil, elapsed: 0,
                 duration: frames))
     }
 
@@ -281,29 +281,17 @@ extension Simulation {
         if tent != nil { choices += [.tent, .tent, .tent] }
         if helper != nil { choices += [.rescue, .rescue] }
         if actors.contains(where: { $0.kind == .balloon }) { choices += [.balloons, .balloons] }
-        if let lost, canAdd(lost.kind) {
-            choices += Array(
-                repeating: lost.kind == .spring ? .rebound : lost.kind == .balloon ? .balloons : .souvenir,
-                count: 8)
-        }
         choices.removeAll { $0 == a.lastReturn }
         let style = groupReturn ?? choices[Int(random() * Double(choices.count))]
         var end = destination()
         var slot: Int?
         var host: Int?
-        var gift: Kind?
         if style == .tent, let tent {
             end = Ground(index: tent.floor!, point: tent.position); host = tent.id
         } else if style == .rescue, let helper {
             end = Ground(index: actors[helper].floor!, point: actors[helper].position);
             host = actors[helper].id
             actors[helper].action = .wave; actors[helper].wait = 3.2
-        } else if style == .souvenir {
-            gift = lost?.kind; lost = nil
-        } else if (style == .rebound && lost?.kind == .spring)
-            || (style == .balloons && lost?.kind == .balloon)
-        {
-            lost = nil
         }
         var start = CGPoint(x: end.point.x, y: size.height + a.kind.height)
         if groupReturn != nil {
@@ -323,6 +311,6 @@ extension Simulation {
         }
         beginReturn(
             &a, style: style, end: end, start: start, frames: style == .tent ? 50 : 124, host: host,
-            gift: gift, slot: slot)
+            slot: slot)
     }
 }

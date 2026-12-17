@@ -182,8 +182,6 @@ enum Fixtures {
                     let end = hand.offset((grip.x - hand.x) * reel, (grip.y - hand.y) * reel)
                     line(c, hand, end, "y", 3)
                 }
-            case .souvenir:
-                if let gift = trip.gift { sprite(Artwork.image(gift), c, p.offset(20, -10), 32) }
             default: break
             }
         default: break

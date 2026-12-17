@@ -180,14 +180,12 @@ import Testing
 @MainActor @Test func buildingAndUndo() {
     let studio = Studio()
     studio.choose(.dogs)
+    studio.place(.bridge, at: CGPoint(x: 100, y: 90))
+    #expect(studio.feedback == .noGap)
+    studio.feedback = nil
     studio.place(.bridge)
-    #expect(studio.feedback != nil)
-    let p = studio.game.paths[0].at(110)
-    studio.place(.bridge, at: p); studio.bridgePoint(p)
-    #expect(studio.anchor != nil)
-    #expect(studio.feedback == .bridge(.tooShort))
-    studio.bridgePoint(studio.game.paths[1].at(305))
-    #expect(studio.anchor == nil)
+    #expect(studio.feedback == nil)
+    #expect(studio.game.actors.filter { $0.span != nil }.count == 2)
     let id = studio.game.actors.last!.id
     studio.putAway(id)
     #expect(studio.deleted?.id == id)

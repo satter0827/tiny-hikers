@@ -52,6 +52,7 @@ extension Actor {
 public struct Frame: Sendable, Equatable {
     public let size: CGSize
     public private(set) var actors: [Actor]
+    package let bursts: [Burst]
     public let tick: Int
     public var sounds: [SoundEvent]
     package func showing(_ pose: Actor) -> Frame {
@@ -62,6 +63,7 @@ public struct Frame: Sendable, Equatable {
     }
 
     public init(_ simulation: Simulation) {
+        bursts = simulation.bursts
         size = simulation.size; actors = simulation.actors; tick = simulation.tick
         sounds = simulation.sounds + simulation.pendingSounds
     }

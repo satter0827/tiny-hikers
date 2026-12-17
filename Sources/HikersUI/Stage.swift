@@ -4,7 +4,7 @@ import SwiftUI
 
 extension Kind {
     // Ropes and bridges have their own guides. A balloon never lands.
-    var showsLandingShadow: Bool { self != .bridge && self != .rope && self != .balloon }
+    var showsLandingGuide: Bool { self != .bridge && self != .rope && self != .balloon }
 }
 
 struct Field {
@@ -106,14 +106,12 @@ struct Stage: View {
     let studio: Studio
     let field: Field
     let day: Almanac
-    @Binding var building: Bool
     @Binding var overBox: Bool
     let selectPhoto: () -> Void
     let floating: Kind?
     let location: CGPoint
     let turnPage: (Int) -> Void
     @ViewState private var swipe = Swipe()
-    @ViewState private var tip: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var quiet
     @ViewState private var selected: Int?
     @ViewState private var start: CGPoint?
@@ -166,17 +164,11 @@ struct Stage: View {
                             cg.stamp(item, at: greeting.point, size: greeting.itemSize, alpha: greeting.alpha)
                         }
                     }
-                    if !studio.reviewing { guides(&context, actors: frame.actors) }
-                    if !studio.reviewing { drawContact(&context) }
+                    if !studio.reviewing {
+                        drawGuide(&context)
+                        drawContact(&context)
+                    }
                     if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
-                        if a.kind.showsLandingShadow,
-                            let foot = studio.game.shadow(below: a.position, for: a.kind)
-                        {
-                            let path = Path(
-                                ellipseIn: CGRect(x: foot.x - 16, y: foot.y - 4, width: 32, height: 8))
-                            context.fill(path, with: .color(.black.opacity(0.45)))
-                            context.stroke(path, with: .color(.yellow), lineWidth: 2 / field.scale)
-                        }
                         if !a.kind.person {
                             let p = a.center
                             context.stroke(
@@ -216,15 +208,6 @@ struct Stage: View {
                                 if studio.draft?.paths.isEmpty == true { studio.draft?.erase = false }
                             }
                         }
-                    }
-                }
-        } else if building {
-            surface.accessibilityLabel(playText(studio.anchor == nil ? "bridge.start" : "bridge.end"))
-                .accessibilityActions {
-                    ForEach(studio.game.paths.indices, id: \.self) { i in
-                        let ridge = studio.game.paths[i]
-                        Button(playText("path.left", i + 1)) { bridge(at: ridge.at(ridge.left)) }
-                        Button(playText("path.right", i + 1)) { bridge(at: ridge.at(ridge.right)) }
                     }
                 }
         } else {
@@ -290,39 +273,50 @@ struct Stage: View {
         }
     }
 
-    private func guides(_ context: inout GraphicsContext, actors: [Actor]) {
-        let held = actors.first { $0.id == studio.game.grabbed }
-        let tool = floating ?? held?.kind ?? selected.flatMap { id in actors.first { $0.id == id }?.kind }
-        guard building || tool == .bridge || tool == .rope || studio.ropeHint != nil else { return }
-        for r in studio.game.floors { trace(r.points, &context, .mint) }
-        func mark(_ p: CGPoint) {
-            let r = 5 / field.scale
-            context.fill(
-                Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
-                with: .color(.yellow))
+    private func drawGuide(_ context: inout GraphicsContext) {
+        guard !overBox else { return }
+        let game = studio.game
+        if studio.ropeHint != nil {
+            for path in game.floors { trace(path.points, &context, .mint) }
         }
-        if let anchor = studio.anchor { mark(anchor) }
-        let target =
-            floating == nil ? (tip ?? held?.position ?? start.map(field.point)) : field.point(location)
-        guard let target else { return }
-        if tool == .bridge, let held, let span = studio.game.movedBridge(to: held.position) {
-            mark(span.at(span.left)); mark(span.at(span.right))
-            trace(span.points, &context, .yellow)
-        } else if tool == .rope {
-            if let point = studio.game.ropeAnchor(near: target) {
-                mark(point); trace([point, target], &context, .yellow)
+        let held = game.actors.first { $0.id == game.grabbed }
+        let guide: LandingGuide?
+        if let kind = floating ?? held?.kind {
+            let p = held?.position ?? field.point(location)
+            guard field.viewport.contains(p) else { return }
+            if kind == .bridge {
+                for path in game.paths { trace(path.points, &context, .mint) }
+                if let span = game.bridge(near: p, in: field.viewport, scale: field.scale) {
+                    trace(span.points, &context, .yellow)
+                    for x in [span.left, span.right] { mark(span.at(x), &context) }
+                }
+                return
             }
-        } else if let end = studio.game.paths.nearest(target)?.point {
-            mark(end)
-            if let anchor = studio.anchor, let span = Terrain.bridge(anchor, end, height: field.size.height) {
-                trace(span.points, &context, .yellow)
+            if kind == .rope && studio.ropeHint == nil {
+                for path in game.floors { trace(path.points, &context, .mint) }
             }
+            if kind == .rope, let point = game.ropeAnchor(near: p) {
+                mark(point, &context)
+                trace([point, p], &context, .yellow)
+            }
+            guard kind.showsLandingGuide else { return }
+            guide = game.guide(for: kind, at: p)
+        } else {
+            guide = game.landingGuide
         }
+        guard let guide else { return }
+        let radius = 30 / field.scale
+        let a = guide.path.at(guide.point.x - radius), b = guide.path.at(guide.point.x + radius)
+        let interior = guide.path.points.filter { a.x < $0.x && $0.x < b.x }
+        trace([a] + interior + [b], &context, .mint)
+        mark(guide.point, &context)
     }
 
-    private func bridge(at point: CGPoint) {
-        studio.bridgePoint(point)
-        if studio.anchor == nil { building = false }
+    private func mark(_ point: CGPoint, _ context: inout GraphicsContext) {
+        let r = 4 / field.scale
+        let dot = Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r))
+        context.stroke(dot, with: .color(.black.opacity(0.65)), lineWidth: 3 / field.scale)
+        context.fill(dot, with: .color(.yellow))
     }
 
     private func trace(_ line: [CGPoint], _ c: inout GraphicsContext, _ color: Color) {
@@ -336,7 +330,7 @@ struct Stage: View {
     @ViewBuilder private var input: some View {
         #if os(iOS)
             FingerSurface(move: move, end: end, cancel: cancel, zoom: zoom) {
-                moved || studio.game.pressing || studio.draft != nil || building
+                moved || studio.game.pressing || studio.draft != nil
             }
         #else
             Color.clear.contentShape(Rectangle())
@@ -376,14 +370,6 @@ struct Stage: View {
             return
         }
         if cameraStart != nil { return }
-        if building {
-            if start == nil { start = location }
-            if let start, start.distance(to: location) >= Swipe.slop, studio.anchor == nil {
-                bridge(at: field.point(start))
-            }
-            tip = p
-            return
-        }
         if start == nil {
             start = location
             selected = field.rect.contains(location) ? studio.game.hit(at: p, radius: 22 / field.scale) : nil
@@ -420,11 +406,12 @@ struct Stage: View {
         if cameraStart != nil { return }
         if studio.draft != nil { studio.draft?.finish(); return }
         let p = field.point(location)
-        if building {
-            bridge(at: p)
-        } else if let selected {
+        if let selected {
             if dragStarted {
                 motion.sample(location, at: time)
+                studio.drag(
+                    to: p.offset(0, -10 / field.scale), feeling: motion.feeling, paused: studio.paused,
+                    viewport: studio.onFrame ? nil : field.screen)
                 studio.finishDrag(
                     selected, overDock: field.bin.contains(location),
                     velocity: motion.velocity(scale: field.scale), feeling: motion.feeling,
@@ -472,7 +459,7 @@ struct Stage: View {
         clear()
     }
     private func clear() {
-        motion = TouchTrace(); swipe = Swipe(); tip = nil
+        motion = TouchTrace(); swipe = Swipe()
         cameraStart = nil; start = nil; selected = nil; dragStarted = false; moved = false; overBox = false
     }
 }

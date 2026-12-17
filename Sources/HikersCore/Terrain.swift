@@ -161,8 +161,9 @@ public enum Terrain {
         case tooShort, tooSteep
     }
 
+    static let minimumSpan = 48.0
     public static func bridgeIssue(_ a: CGPoint, _ b: CGPoint) -> BridgeIssue? {
-        let minimumSpan = 48.0, maximumSlope = 0.85
+        let maximumSlope = 0.85
         let dx = abs(b.x - a.x)
         if dx < minimumSpan { return .tooShort }
         if abs(b.y - a.y) >= dx * maximumSlope { return .tooSteep }

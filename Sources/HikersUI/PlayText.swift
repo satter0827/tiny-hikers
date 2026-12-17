@@ -38,9 +38,7 @@ struct PlayText: Sendable {
         case .saveError: self("error.saveWorld")
         case .peopleLimit: self("limit.people", Simulation.peopleLimit)
         case .itemLimit: self("limit.toys", Simulation.itemLimit)
-        case .chooseEnds: self("bridge.ends")
-        case .bridge(.tooShort): self("bridge.short")
-        case .bridge(.tooSteep): self("bridge.steep")
+        case .noGap: self("bridge.noGap")
         }
     }
 

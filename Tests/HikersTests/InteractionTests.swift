@@ -101,7 +101,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
     #expect(g.actors[1].position.distance(to: start) < 10)
 }
 
-@Test func aRecoveredRopeLandsAsGearInsteadOfAttachingToItsFinder() {
+@Test func aLegacyReturnCannotRespawnLostGear() {
     var g = Simulation(paths: [shelf(240)], aspect: 1, seed: 71)
     g.drop(.green, at: CGPoint(x: 150, y: 320))
     let end = Ground(index: 0, point: g.paths[0].at(150))
@@ -110,7 +110,7 @@ func liftingOneBridgeOnlyDropsItsOwnRiders(putAway: Bool) throws {
         host: nil, gift: .rope, elapsed: 123, duration: 124)
     g.actors[0].peril = .returning(trip)
     for _ in 0..<21 { g.step() }
-    #expect(g.actors.filter { $0.kind == .rope && $0.floor == 0 }.count == 1)
+    #expect(g.actors.count == 1 && g.actors[0].kind == .green)
 }
 
 @Test func liftingTheDeckReleasesBothTheRopeAndTheClimber() {
