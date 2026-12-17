@@ -1,13 +1,14 @@
 SWIFT_FILES = Package.swift Sources Tests Tools App
 
-.PHONY: doctor docs format lint test check mac run simulator release device logs diagnose diagnose-simulator diagnose-device diagnose-test
+.PHONY: doctor docs format lint test check mac run simulator release device device-release logs diagnose diagnose-simulator diagnose-device diagnose-test
 
 doctor:
+	sw_vers
 	swift --version
 	xcrun swift-format --version
 	ruby --version
 	xcode-select -p
-	@xcrun --find simctl 2>/dev/null || echo "iPhone の検証には Xcode が必要です。"
+	@if xcrun --find simctl 2>/dev/null; then xcodebuild -version; else echo "iPhone の検証には Xcode が必要です。"; fi
 
 docs:
 	ruby scripts/check_docs.rb
@@ -36,7 +37,7 @@ preview-check: mac
 run: mac
 	open 'build/フォトコトコ.app'
 
-simulator release device:
+simulator release device device-release:
 	sh scripts/ios.sh $@
 
 logs:

@@ -25,6 +25,18 @@ make docs
 検査にはGitの管理対象と、無視されていない新規ファイルを含めます。
 写真などのローカル検証素材はGitが無視する `fixtures-private/` に置き、公開用の変更から外してください。
 
+### 作業を始める
+
+既定のブランチは `develop` です。進行中のPRと `git worktree list` を確認し、同じ処理を変更する場合は、先に取り込む変更を決めます。
+作業中のファイルを保ち、独立した作業には別のworktreeを使います。新しい作業を始める例を示します。
+
+```sh
+git fetch origin
+git switch --no-track -c feature/photo-navigation origin/develop
+```
+
+ブランチ名は機能変更に `feature/`、不具合修正に `fix/`、内部整理に `refactor/`、文書に `docs/`、設定や依存関係に `chore/` を使い、目的を英小文字とハイフンで続けます。
+
 ### 表示する言葉を変える
 
 画面とVoiceOverの文章は `Sources/HikersUI/Resources`、表示名と写真の閲覧と追加の目的文は `App` の各言語の `.lproj` にあります。意味が同じ箇所は同じキーを使い、引数を含む文は語順ごと訳します。数によって形が変わる語は `Localizable.stringsdict` に定義します。[4言語の遊び方](README.md)も同時に更新します。
@@ -52,6 +64,8 @@ make docs
 | 特定の画面操作 | `make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testLivePlay"` |
 | すべての画面操作 | `make simulator` |
 | 実機向けの未署名ビルド | `make release` |
+| 開発中のDebug版の実機起動 | `DEVICE_ID=識別子 make device` |
+| [検証候補](release.md)の署名付きRelease版の実機起動 | `DEVICE_ID=識別子 make device-release` |
 | 文書、書式、型、単体テスト、検証手順、Mac版のReleaseビルド | `make check` |
 
 失敗した操作は修正後に同じ条件で確認します。再実行だけで成功した場合は原因未特定として記録します。
@@ -137,7 +151,12 @@ git diff --cached --check
 git diff --cached
 ```
 
-ファイルの内容を確認してからコミットし、`main` 宛てのプルリクエストを作成します。変更した要件と検証結果を記載してください。
+ファイルの内容を確認してからコミットし、`develop` 宛てのプルリクエストを作成します。変更した要件、検証結果、未確認事項を記載してください。
+先行する変更が入った場合は `git fetch origin` と `git merge origin/develop` で取り込み、双方の変更が残っていることを確認して再検査します。
+最新のPRで `checks` が成功し、指摘を解消したらスカッシュマージします。取り込み後のCIも確認してください。
+
+CIのXcodeは[検査設定](../../.github/workflows/checks.yml)の `DEVELOPER_DIR` で指定します。手元と結果が異なるときは、`make doctor` の出力とシミュレータの機種・OSを照合します。
+安定版への取り込みは[リリース手順](release.md)に従います。
 
 ## 期待結果
 

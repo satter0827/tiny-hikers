@@ -18,11 +18,15 @@ iOS 18以降のiPhoneとmacOS 15以降のMacに対応する買い切りアプリ
 Macではリポジトリのルートで `make run` を実行してください。初めて開くと、白い枠の上で3人のこびとが遊んでいます。
 こびとをつまんだり、枠の中の「写真を選んで遊ぶ」から自分の写真に連れていったりできます。日本語・英語・繁体字中国語・韓国語に対応し、日本語以外では「Photokotoko」と表示します。
 
+開発の基準は `develop` です。シミュレータで検査した変更をまとめ、iPhoneでの確認後に `main` に取り込みます。
+配布する版にはタグを付け、[変更履歴](CHANGELOG.md)に内容をまとめます。
+
 | 知りたいこと | 読み始める場所 |
 |---|---|
 | 写真を選ぶと何が起きるか | [こびとの行動](docs/specifications/experience.md#隊員の行動) |
 | 動作をどう確かめるか | [検証の進め方](docs/guides/development.md#動作を確認する) · [購入動機の検証](docs/specifications/verification.md#購入動機) |
 | 仕様を変更し、検査するにはどうするか | [文書案内](docs/README.md) · [開発ガイド](docs/guides/development.md) · [AIエージェントの作業規則](AGENTS.md) |
+| 実機で確認した版を管理するにはどうするか | [リリース手順](docs/guides/release.md) |
 
 ## 公開範囲と利用条件
 
