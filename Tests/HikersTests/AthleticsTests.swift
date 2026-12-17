@@ -313,7 +313,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     g.actors[1].launch(.zero)
     let trip = Homecoming(
         style: .tent, groupSlot: nil, start: tent.position, end: Ground(index: 0, point: tent.position),
-        host: tent.id, gift: nil, elapsed: 0, duration: 50)
+        host: tent.id, elapsed: 0, duration: 50)
     g.actors[1].peril = .returning(trip)
     g.advance(10)
     _ = g.remove(tent.id)

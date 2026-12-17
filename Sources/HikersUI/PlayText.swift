@@ -16,7 +16,8 @@ struct PlayText: Sendable {
     }
 
     func callAsFunction(_ key: String, _ arguments: CVarArg...) -> String {
-        let format = bundle.localizedString(forKey: key, value: nil, table: nil)
+        let fallback = bundle.localizedString(forKey: "app.name", value: "Photokotoko", table: nil)
+        let format = bundle.localizedString(forKey: key, value: fallback, table: nil)
         if arguments.isEmpty { return format }
         return String(format: format, locale: textLocale, arguments: arguments)
     }

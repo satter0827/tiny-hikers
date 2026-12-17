@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum ReturnStyle: String, Codable, Sendable {
-    case chute, climb, balloons, tent, rescue, rebound, souvenir
+    case chute, climb, balloons, tent, rescue, rebound
 }
 
 public struct Homecoming: Codable, Equatable, Sendable {
@@ -11,8 +11,6 @@ public struct Homecoming: Codable, Equatable, Sendable {
     public let start: CGPoint
     public internal(set) var end: Ground
     public let host: Int?
-    // Older saves can contain a return in progress. Its cargo is ignored.
-    public let gift: Kind?
     public var elapsed: Int
     public let duration: Int
     public var progress: Double { Double(elapsed) / Double(duration) }
@@ -73,8 +71,7 @@ extension Actor {
             return valid(g) && (0...Play.deadline).contains(t)
         case .returning(let trip):
             return valid(trip.end) && (1...Play.deadline).contains(trip.duration)
-                && (0...trip.duration).contains(trip.elapsed) && trip.gift?.person != true
-                && trip.gift != .bridge
+                && (0...trip.duration).contains(trip.elapsed)
         case nil: return true
         }
     }
@@ -240,7 +237,7 @@ extension Simulation {
         a.position = start; a.angle = 0; a.lastReturn = style
         a.peril = .returning(
             Homecoming(
-                style: style, groupSlot: slot, start: start, end: end, host: host, gift: nil, elapsed: 0,
+                style: style, groupSlot: slot, start: start, end: end, host: host, elapsed: 0,
                 duration: frames))
     }
 
