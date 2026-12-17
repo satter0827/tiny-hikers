@@ -8,6 +8,15 @@ import XCTest
         button.tap()
     }
 
+    private func assertStage(
+        _ expected: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        // A tap may finish before the accessibility snapshot reflects the new count.
+        let stage = app.otherElements.matching(identifier: "stage")
+        let updated = stage.matching(NSPredicate(format: "value == %@", expected)).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 5), expected, file: file, line: line)
+    }
+
     private func capture(_ name: String) {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
@@ -108,7 +117,7 @@ import XCTest
         XCTAssertEqual(app.buttons["team"].label, "こびと")
         XCTAssertEqual(app.buttons["tools"].label, "遊び道具")
         XCTAssertEqual(captureButton.label, "リプレイ")
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
+        assertStage("こびと3人、遊び道具0個", in: app)
         capture("photo-landscape")
         tap("capture", in: app)
         XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
@@ -159,7 +168,7 @@ import XCTest
         tap("Dogs", in: app)
         tap("photos", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具1個")
+        assertStage("こびと3人、遊び道具1個", in: app)
     }
 
     func testPhotoSurvivesSamplesAndReset() {
@@ -169,14 +178,14 @@ import XCTest
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと3人、遊び道具0個")
+        assertStage("こびと3人、遊び道具0個", in: app)
         tap("team", in: app)
         tap("add-green", in: app)
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具0個")
+        assertStage("こびと4人、遊び道具0個", in: app)
         tap("team", in: app)
         tap("tools", in: app)
         tap("add-tent", in: app)
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具1個")
+        assertStage("こびと4人、遊び道具1個", in: app)
         tap("tools", in: app)
         capture("personal-photo")
         tap("menu", in: app)
@@ -188,7 +197,7 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["back"].exists)
-        XCTAssertEqual(app.otherElements["stage"].value as? String, "こびと4人、遊び道具1個")
+        assertStage("こびと4人、遊び道具1個", in: app)
         tap("menu", in: app)
         XCTAssertEqual(app.buttons["reset"].label, "遊び場をリセット")
         capture("play-menu")
@@ -231,11 +240,11 @@ import XCTest
         point.press(
             forDuration: 0.02, thenDragTo: point.withOffset(CGVector(dx: -155, dy: 0)), withVelocity: .fast,
             thenHoldForDuration: 0)
-        XCTAssertEqual(stage.value as? String, "こびと4人、遊び道具0個")
+        assertStage("こびと4人、遊び道具0個", in: app)
         point.press(
             forDuration: 0.02, thenDragTo: point.withOffset(CGVector(dx: 155, dy: 0)), withVelocity: .fast,
             thenHoldForDuration: 0)
-        XCTAssertEqual(stage.value as? String, "こびと4人、遊び道具1個")
+        assertStage("こびと4人、遊び道具1個", in: app)
         tap("resume", in: app)
         tap("menu", in: app)
         tap("diagnostics", in: app)
@@ -310,9 +319,7 @@ import XCTest
         let launch = app.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.55))
         ball.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
             forDuration: 0.15, thenDragTo: launch)
-        let stage = app.descendants(matching: .any)["stage"]
-        XCTAssertTrue(stage.waitForExistence(timeout: 5))
-        XCTAssertEqual(stage.value as? String, "こびと3人、遊び道具2個")
+        assertStage("こびと3人、遊び道具2個", in: app)
         capture("seesaw-drop")
         tap("tools", in: app)
         tap("resume", in: app)
