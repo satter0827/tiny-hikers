@@ -5,17 +5,20 @@ let playText = PlayText()
 
 struct PlayText: Sendable {
     let bundle: Bundle
-    let locale: Locale
+    private let textLocale: Locale
+    private let numberLocale: Locale
 
     init(bundle: Bundle = .module, locale: Locale = .current) {
         self.bundle = bundle
-        self.locale = locale
+        // Plural rules follow the translation, while replay times follow the user's region.
+        textLocale = Locale(identifier: bundle.preferredLocalizations.first ?? locale.identifier)
+        numberLocale = locale
     }
 
     func callAsFunction(_ key: String, _ arguments: CVarArg...) -> String {
         let format = bundle.localizedString(forKey: key, value: nil, table: nil)
         if arguments.isEmpty { return format }
-        return String(format: format, locale: locale, arguments: arguments)
+        return String(format: format, locale: textLocale, arguments: arguments)
     }
 
     func counts(people: Int, toys: Int) -> String {
@@ -25,7 +28,7 @@ struct PlayText: Sendable {
     func time(frame: Int, total: Int) -> String {
         func seconds(_ frames: Int) -> String {
             (Double(frames) / Double(Recording.fps)).formatted(
-                .number.locale(locale).precision(.fractionLength(1)))
+                .number.locale(numberLocale).precision(.fractionLength(1)))
         }
         return self("replay.time", seconds(frame), seconds(total))
     }

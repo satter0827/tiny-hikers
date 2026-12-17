@@ -6,6 +6,10 @@ Pick up one of the hikers walking along the white frame. Hold them just above a 
 
 Tap the white border or the space outside the frame to call a hiker over. Tap inside the frame to choose a photo.
 
+The sky changes from sunrise to sunset. Tap near a seasonal decoration by the white frame to call a hiker and see the decoration move. The sky and decorations disappear when you open a photo or sample.
+
+The sky follows a reference city in your time zone. Turn on “Match the sky to my location” in the menu to use your approximate location. You can play without sharing your location. Japanese seasons and celebrations follow the same calendar wherever you are.
+
 ## Try a Playground
 
 Open the menu in the upper right and pick a playground.
@@ -16,13 +20,13 @@ Open the menu in the upper right and pick a playground.
 | Pudding Island | Put a hiker on one side of the seesaw on the spoon. Drop a ball on the other side. |
 | Pup Park | Lift the rope bridge while someone is crossing. What happens if you hang a rope underneath first? |
 
-Choose **Back** to return to your previous playground. Hikers and toys you add while trying a playground stay there.
+Choose **Back** to return to your previous playground. Hikers and toys you add in a sample disappear when you leave it.
 
 If you put a hiker or toy away just before trying a playground, you can still choose **Undo** when you get back.
 
 ## Draw paths on your photo
 
-1. Tap inside the frame or choose **Photos**. Allow access to swipe left on an empty spot for older photos and right for newer ones. You can also pick a single photo without granting access or drop a file on your Mac.
+1. Tap **Choose a Photo** inside the frame or **Photos** at the bottom. Allow access to swipe left on an empty spot for older photos and right for newer ones. You can also pick a single photo without granting access or drop a file on your Mac. On Mac, **Choose Photo** lets you select a source.
 2. If there’s no clear path, hikers walk along the bottom of the photo.
 3. To make changes later, open the menu and choose **Draw or Erase Paths**. Use **Eraser** to touch and remove one line at a time. Switch back to **Pen** to draw. Leave at least one path and choose **Done**.
 
@@ -34,7 +38,7 @@ The same hikers follow you. Each photo keeps its paths and toys. Save a replay b
 
 - **Add a friend.** Open **Hikers** and tap a hiker or drag one into the photo. Tap **Hikers** again to close the tray. Red Hat loves adventure, Yellow Hat loves company and Green Hat loves snacks.
 - **Get to know them.** Look for different decorations and stitching on hats of the same color. Compare a gentle sway with a spin.
-- **Call friends over.** Tap an empty spot to call a nearby hiker. Tap again to invite more.
+- **Call friends over.** Tap an empty spot to call a nearby hiker. Tap again to invite more. Choose **Gather Round!** in the menu to call the whole group.
 - **Lend a hand.** Press and hold on a path to block the way or in midair to catch a falling hiker.
 - **Pick up and toss.** Throw a hiker past either side of the screen to put them away. Use **Undo** to bring them back.
 
@@ -75,7 +79,7 @@ Choose × to return to the moment you opened Replay. Quitting the app clears the
 
 Use the top left button to switch between the whole photo and a filled screen. Pinch or drag with two fingers. On Mac, hold Option and drag to pan. Pause or resume at the top right. Tap the lower arrow to hide or show controls.
 
-In VoiceOver, use **Photo Playground** actions to find hikers by their hats, tap them or give them a rope or balloon. While editing, draw a path across the middle or erase a numbered path. To build a bridge, choose the left or right end of a path for each end of the bridge.
+In VoiceOver, use **Photo Playground** actions to find hikers by their hats and tap them. You can give a hiker a rope or a balloon when they’re ready to take it. While editing, draw a path across the middle or erase a numbered path. To build a bridge, choose the left or right end of a path for each end of the bridge.
 
 ## Continue playing or return to the white frame
 
@@ -83,6 +87,10 @@ Each photo’s paths and toys stay on your device. Even if you quit while trying
 
 Choose **Reset Playground**, then **Clear Playground** to return to the white frame. This clears your hikers, replay, paths and toys for every photo. Originals, saved creations and sound settings stay intact.
 
-If your playground won’t open, choose **Delete Saved Game** from the menu on the white frame. Once you confirm, you can’t return to that playground. Your original photo and saved photos and videos stay intact.
+If your playground won’t open, choose **Delete Saved Game** from the menu on the white frame. You can also select another photo and choose **Play on New Photo** to replace the saved game. Once you confirm, you can’t return to that playground. Your original photo and saved photos and videos stay intact.
 
-Choose **Report a problem** in the menu to share or delete the record of your actions. It contains no photos.
+## Report a problem
+
+Open **Report a problem** in the menu. To help investigate an issue, choose **Share record** and select a private recipient. Include the time and what you did just before the problem. The record contains no photos or file names.
+
+**Delete record** clears the history on this device. Your playground and photos stay intact.

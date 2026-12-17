@@ -117,6 +117,32 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     }
 }
 
+@MainActor @Test func selectedHikerGetsTheToyEvenWhenHatsOverlap() throws {
+    let studio = Studio()
+    studio.choose(.cat)
+    studio.game = Simulation(paths: [upper, lower], aspect: 1)
+    studio.game.add(.red, at: lower.at(200))
+    studio.game.add(.red, at: lower.at(200))
+    let selected = studio.game.actors[1]
+    #expect(studio.game.canGive(.rope, to: selected))
+    #expect(studio.game.canGive(.balloon, to: selected))
+    studio.give(.balloon, to: selected.id)
+    #expect(studio.game.actors.last?.tether == selected.id)
+    studio.give(.rope, to: selected.id)
+    #expect(studio.game.actors[1].support == studio.game.actors.last?.id)
+    #expect(studio.game.actors[0].support == nil)
+    studio.tap(selected.id)
+    for _ in 0..<Play.balloonsPerPerson { studio.give(.balloon, to: selected.id) }
+    #expect(!studio.game.canGive(.balloon, to: studio.game.actors[1]))
+    let before = studio.game.actors
+    studio.give(.balloon, to: selected.id)
+    #expect(studio.game.actors == before)
+    studio.putAway(selected.id)
+    let remaining = studio.game.actors
+    studio.give(.rope, to: selected.id)
+    #expect(studio.game.actors == remaining)
+}
+
 @Test func balloonLiftPopAndLetGo() {
     var g = Simulation(paths: [lower], aspect: 1, seed: 10)
     g.drop(.green, at: CGPoint(x: 150, y: 185))
@@ -381,6 +407,10 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     let studio = Studio()
     studio.choose(.cat)
     let red = try #require(studio.game.actors.first { $0.kind == .red })
+    #expect(!studio.game.canGive(.rope, to: red))
+    let before = studio.game.actors
+    studio.give(.rope, to: red.id)
+    #expect(studio.game.actors == before)
     studio.place(.rope, at: red.center)
     #expect(studio.ropeHint != nil && studio.feedback == nil)
     studio.game.drop(.rope, at: CGPoint(x: 245, y: 160))

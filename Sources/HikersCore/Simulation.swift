@@ -250,6 +250,16 @@ public struct Simulation: Codable, Sendable {
         return serial
     }
 
+    // A named action still targets the same hiker if the group moves or overlaps.
+    package mutating func give(_ kind: Kind, to personID: Int) -> Int? {
+        guard let i = actors.firstIndex(where: { $0.id == personID }),
+            canGive(kind, to: actors[i]),
+            let id = spawn(kind, at: actors[i].center)
+        else { return nil }
+        attach(actors.count - 1, to: i)
+        return id
+    }
+
     @discardableResult public mutating func drop(
         _ kind: Kind, at p: CGPoint, velocity: CGPoint = .zero, handOff: Bool = true, feeling: Double = 0,
         reserving saved: Actor? = nil

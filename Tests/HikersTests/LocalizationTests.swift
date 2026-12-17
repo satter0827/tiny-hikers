@@ -28,7 +28,7 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     for key in [
         "fill", "overview", "photo.short", "photo.previous", "photo.next", "controls.show", "controls.hide",
         "report.title", "report.details", "report.privacy", "report.share", "report.delete", "report.confirm",
-        "report.deleted", "report.error", "action.jump",
+        "report.deleted", "report.error", "report.loading", "report.clear", "action.jump",
     ] {
         #expect(strings[key] != nil)
     }
@@ -62,6 +62,24 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     }
 }
 
+@Test(arguments: languages) func guideUsesTheControlsShownInTheApp(_ language: String) throws {
+    let text = try localized(language)
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let filename = language == "ja" ? "usage.md" : "usage.\(language).md"
+    let guide = try String(contentsOf: root.appending(path: "docs/guides/\(filename)"), encoding: .utf8)
+    for key in [
+        "sky.local", "photo.open", "photo.choose", "photo.short", "back", "undo", "team", "toys", "replay",
+        "gather",
+        "path.edit", "path.done", "save.photo", "save.video", "share.photo", "share.video", "stage.photo",
+        "reset", "reset.clear", "recovery.clear", "recovery.start", "report.title", "report.share",
+        "report.delete",
+    ] {
+        let found = guide.contains(text(key))
+        #expect(found, "\(filename) — \(key)")
+    }
+}
+
 @Test func countsFollowTheChosenLanguage() throws {
     let english = try localized("en")
     #expect(english.counts(people: 0, toys: 1) == "0 hikers, 1 toy")
@@ -69,6 +87,16 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     #expect(try localized("ja").counts(people: 3, toys: 0) == "こびと3人、遊び道具0個")
     #expect(try localized("zh-Hant").counts(people: 3, toys: 0) == "3 位登山客、0 個玩具")
     #expect(try localized("ko").counts(people: 3, toys: 0) == "꼬마 3명, 장난감 0개")
+}
+
+@Test func englishPluralRulesAreIndependentOfTheRegion() throws {
+    let bundle = try localized("en").bundle
+    let japanese = PlayText(bundle: bundle, locale: Locale(identifier: "ja_JP"))
+    let french = PlayText(bundle: bundle, locale: Locale(identifier: "fr_FR"))
+    #expect(japanese.counts(people: 1, toys: 1) == "1 hiker, 1 toy")
+    #expect(french.counts(people: 0, toys: 2) == "0 hikers, 2 toys")
+    #expect(french("count.paths", 0) == "0 paths")
+    #expect(french.time(frame: Recording.fps / 2, total: Recording.fps) == "0,5 / 1,0 s")
 }
 
 @MainActor @Test(arguments: languages) func distinguishPeopleAndToys(_ language: String) throws {
@@ -107,6 +135,32 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     #expect(studio.world.state.id == home.state.id)
     studio.capture()
     #expect(studio.clip.count > 1)
+}
+
+@MainActor @Test func importingAPhotoNeedsConsentBeforeReplacingAnUnreadableSave() throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = WorldStore(directory: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let manifest = directory.appending(path: "world.json")
+    let invalid = Data([0, 1, 2])
+    try invalid.write(to: manifest)
+    let studio = Studio(store: store)
+    let photo = Artwork.background(.cat)
+    studio.choose(.dogs)
+    studio.importPhoto(photo, original: nil, paths: Backdrop.cat.paths)
+    try #require(studio.awaitingRecovery)
+    #expect(try Data(contentsOf: manifest) == invalid)
+    studio.resolveRecovery(accept: false)
+    #expect(studio.sampling)
+    studio.goBack()
+    #expect(studio.onFrame && studio.canReset)
+    studio.importPhoto(photo, original: nil, paths: [])
+    #expect(studio.awaitingRecovery)
+    #expect(try Data(contentsOf: manifest) == invalid)
+    studio.resolveRecovery(accept: true)
+    #expect(studio.hasPhoto)
+    #expect(try store.read().state.id == studio.world.state.id)
 }
 
 @MainActor @Test func failedReplacementKeepsThePreviousPhoto() throws {

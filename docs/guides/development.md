@@ -97,6 +97,35 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 
 `ruby scripts/check_docs.rb FR-003` を実行すると、要件の状態と要件表、設計、検証条件の位置が表示されます。
 
+### 不具合を調べる
+
+| 対象 | コマンド |
+|---|---|
+| Macでリアルタイムに読む | `make logs` |
+| Macの最近の履歴 | `make diagnose` |
+| 起動中のシミュレータ | `make diagnose-simulator` |
+| 接続した開発用iPhone | `DEVICE_ID=識別子 make diagnose-device` |
+| 単体テストとシミュレータのUI検査 | `make diagnose-test` |
+
+コマンドはGitの対象外である `local/diagnostics/` にJSONと時系列のテキストを保存します。Macや端末からの取得では直近7日分が対象です。壊れた行は内容を表示せずに除きます。
+取得に失敗したときは、前回の結果に `.previous` が付きます。今回の証拠として使わないでください。次の取得が成功すると前回分は消えます。調査後に不要な資料を削除してください。
+複数のシミュレータが起動中なら `SIMULATOR_ID=識別子` を指定します。UI検査は `-volatile-world` で見本だけを使い、履歴も分けます。取得するときは `UITEST=1` を付けます。
+実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
+
+`make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
+`make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` から検査の開始・終了時刻に収まる直近50件をまとめます。期間や履歴を確認できなければ、検査結果だけを出力します。複数のテストを含む場合は、失敗した操作の時刻と照合してください。
+
+1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。写真を開く操作は `photoStarted` から始まり、保存が終わると `saved` と `committed` が続きます。輪郭を調べた場合は `terrainReady`、読み込めない記録の置き換えを確認した場合は `recoveryRequested` が残ります。取り消しや失敗は `cancelled`、`photoFailed`、`saveFailed` で確認できます。
+2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
+3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの名前です。見本の `seed` は64ビット整数のまま扱います。
+4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
+5. 処理が遅い場合はInstrumentsのSignpostsでRestore、Checkpoint、Photo analysis、Terrain、Encodeの区間を比較します。クラッシュは配布時のアーカイブを使ってXcode Organizerで該当箇所を確認します。
+
+容量の上限に達すると、直近の動きに加えてそれ以前の見本や操作、失敗などが優先的に残ります。連番の飛びは記録が抜けている箇所です。該当する処理がなかったとは判断できません。
+
+`updatesResumed` はメニューやダイアログなどで意図的に更新を止めた後の再開です。`slowUpdate` はそれ以外の250ミリ秒を超える更新間隔で、単独ではフリーズの証拠にはなりません。
+`LONG_RUN=1 swift test --disable-xctest --filter diagnosticsDoNotAlterSeededSimulation` で、最大人数と道具数での30分相当を固定乱数で比較できます。実機での発熱は別途確認します。
+
 ### 変更を提出する
 
 作業ブランチで対象の設計と検証条件を一緒に更新します。要件の状態を変更するときは、状態名をリンクにして、

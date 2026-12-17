@@ -41,6 +41,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>NSPhotoLibraryUsageDescription</key><string>Swipe through the photos you allow to play with your hikers. Your originals stay unchanged.</string>
 </dict></plist>
 PLIST
+/usr/libexec/PlistBuddy -c "Merge App/Location.plist" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 sh scripts/check-localizations.sh "$app/Contents/Resources"
 codesign --force --sign - "$app"

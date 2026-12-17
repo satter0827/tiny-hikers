@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "minitest/autorun"
 require "open3"
 require "timeout"
@@ -99,6 +100,70 @@ class VerificationTest < Minitest::Test
     refute File.exist?("#{@root}/args")
     assert_equal 42, run_sim("SIMULATOR_ID" => "two", "BOOT_STATUS" => "42")
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
+  end
+
+  def diagnostic_event
+    { time: Time.now.to_i * 1000, version: "1.0", build: "5", platform: "mac", os: "15.2.1",
+      session: "11111111-1111-1111-1111-111111111111", operation: "22222222-2222-2222-2222-222222222222",
+      sequence: 1, elapsedMs: 0, level: "notice", event: "sample", details: { sample: "Dogs", seed: 2**64 - 1 } }
+  end
+
+  def diagnose_mac(text)
+    history = "#{@root}/Library/Application Support/com.satter0827.TinyHikers/Diagnostics/events.jsonl"
+    FileUtils.mkdir_p(File.dirname(history))
+    File.write(history, text)
+    @output, status = Open3.capture2e(@env, RbConfig.ruby, File.expand_path("diagnose.rb", __dir__), "mac", chdir: @root)
+    status.success?
+  end
+
+  def test_diagnostics_exclude_expired_and_unexpected_data
+    event = diagnostic_event
+    expired = event.merge(time: (Time.now.to_i - 8 * 86_400) * 1000, sequence: 0)
+    extra = event.merge(path: "secret.jpg", details: event[:details].merge(original: "secret.png"))
+    assert diagnose_mac([expired, extra].map { |item| JSON.generate(item) + "\n" }.join), @output
+    report = "#{@root}/local/diagnostics/mac"
+    rows = JSON.parse(File.read("#{report}.json"))
+    assert_equal [1], rows.map { |e| e.fetch("sequence") }
+    assert_equal 2**64 - 1, rows.first.fetch("details").fetch("seed")
+    refute_includes JSON.generate(rows), "secret"
+    refute_includes @output, "secret"
+    timeline = File.read("#{report}.txt")
+    %w[version=1.0 build=5 platform=mac os=15.2.1].each { |field| assert_includes timeline, field }
+  end
+
+  def test_diagnostics_preserve_valid_records_and_do_not_reuse_old_reports
+    valid = JSON.generate(diagnostic_event)
+    assert diagnose_mac("secret.jpg\n" + valid), @output
+    refute_includes @output, "secret"
+    assert_includes @output, "sample"
+    refute diagnose_mac("")
+    %w[txt json].each { |ext| refute File.exist?("#{@root}/local/diagnostics/mac.#{ext}") }
+  end
+
+  def test_diagnostics_match_the_result_even_when_the_shared_link_is_newer
+    base = "#{@root}/build/ios/Logs/Test/selected"
+    FileUtils.mkdir_p("#{base}.xcresult")
+    FileUtils.touch("#{base}.xcresult/Info.plist")
+    event = diagnostic_event
+    start = event.fetch(:time) / 1000.0
+    summary = { result: "Passed", testFailures: [], startTime: start, finishTime: start + 30 }
+    File.write("#{@root}/results", JSON.generate(summary))
+    File.write("#{@root}/build/ui-events.jsonl", "unrelated\n")
+    diagnose = File.expand_path("diagnose.rb", __dir__)
+    report = lambda do
+      output, status = Open3.capture2e(@env, RbConfig.ruby, diagnose, "test", chdir: @root)
+      assert status.success?, output
+      JSON.parse(File.read("#{@root}/local/diagnostics/test.json"))
+    end
+    refute report.call.key?("events")
+    # An app launch also restores the previous session, possibly from a different test run.
+    earlier = event.merge(time: event[:time] - 1)
+    later = event.merge(time: event[:time] + 30_001)
+    rows = [earlier, event, later].map { |item| JSON.generate(item) }
+    File.write("#{base}.jsonl", rows.join("\n") + "\npartial")
+    assert_equal [event[:time]], report.call.fetch("events").map { |e| e.fetch("time") }
+    File.write("#{base}.jsonl", rows.first + "\n")
+    refute report.call.key?("events")
   end
 
   def test_history_and_failure

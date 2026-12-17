@@ -2,6 +2,18 @@
 set -eu
 
 resources=$1
+plist="$resources/Info.plist"
+location_key=NSLocationWhenInUseUsageDescription
+if [ ! -f "$plist" ]; then
+  plist="$resources/../Info.plist"
+  location_key=NSLocationUsageDescription
+fi
+check_description() {
+  value=$(plutil -extract "$1" raw -expect string "$2")
+  test -n "$value"
+}
+test "$(plutil -extract NSLocationDefaultAccuracyReduced raw "$plist")" = true
+check_description "$location_key" "$plist"
 ui="$resources/TinyHikers_HikersUI.bundle"
 if [ -d "$ui/Contents/Resources" ]; then ui="$ui/Contents/Resources"; fi
 for source in App/*.lproj; do
@@ -13,7 +25,8 @@ for source in App/*.lproj; do
     strings="$ui/$(echo "$language" | tr '[:upper:]' '[:lower:]')/Localizable.strings"
   fi
   plutil -lint "$info" "$strings" "${strings}dict"
-  test -n "$(plutil -extract NSPhotoLibraryUsageDescription raw "$info")"
-  test -n "$(plutil -extract NSPhotoLibraryAddUsageDescription raw "$info")"
+  check_description NSPhotoLibraryUsageDescription "$info"
+  check_description NSPhotoLibraryAddUsageDescription "$info"
+  check_description "$location_key" "$info"
   test "$(plutil -extract CFBundleDisplayName raw "$info")" = "$(plutil -extract CFBundleDisplayName raw "$source/InfoPlist.strings")"
 done

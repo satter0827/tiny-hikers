@@ -14,6 +14,9 @@ private let gold = Color(red: 1, green: 0.76, blue: 0.06)
 
 public struct HikersView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.timeZone) private var zone
+    @ViewState private var clock: SkyClock
+    @AppStorage("localSky") private var localSky = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewState private var collapsed = false
@@ -63,6 +66,15 @@ public struct HikersView: View {
     public init() {
         _ = ExportFiles.current
         let arguments = ProcessInfo.processInfo.arguments
+        var fixed: Date?
+        #if DEBUG
+            if arguments.contains("-volatile-world"),
+                let iso = ProcessInfo.processInfo.environment["TEST_SKY_DATE"]
+            {
+                fixed = ISO8601DateFormatter().date(from: iso)
+            }
+        #endif
+        _clock = State(initialValue: SkyClock(fixed: fixed))
         var store: WorldStore? = .local
         if arguments.contains("-volatile-world") { store = nil }
         #if DEBUG
@@ -74,6 +86,8 @@ public struct HikersView: View {
         #endif
         _studio = State(initialValue: Studio(store: store, diagnostics: Self.diagnostics))
         if store?.directory != WorldStore.local.directory {
+            _localSky = AppStorage(
+                wrappedValue: false, "localSky", store: UserDefaults(suiteName: "PlaygroundTests"))
             _audible = AppStorage(
                 wrappedValue: false, "sound", store: UserDefaults(suiteName: "PlaygroundTests"))
         }
@@ -88,8 +102,16 @@ public struct HikersView: View {
         .background(ink.ignoresSafeArea()).preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain).fontDesign(.rounded).foregroundStyle(cream).tint(gold)
-        .onReceive(ticker) { _ in
+        .onAppear { clock.activate(local: localSky, zone: zone) }
+        .onDisappear { clock.stop() }
+        .onChange(of: zone) {
+            if phase == .active { clock.activate(local: localSky, zone: zone) }
+        }
+        .onChange(of: localSky) { clock.activate(local: localSky, zone: zone, userInitiated: true) }
+        .onReceive(ticker) { date in
+            if phase == .active { clock.tick(date) }
             guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
+                !studio.awaitingRecovery,
                 !choosingShare, message == nil
             else {
                 studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
@@ -103,6 +125,8 @@ public struct HikersView: View {
             }
         }
         .onChange(of: phase) { _, new in
+            if new == .active { clock.activate(local: localSky, zone: zone) }
+            if new == .background { clock.stop() }
             studio.interrupt()
             if new != .active { checkpoint(.phase); sound.stop() } else { refreshLibrary() }
             Trace(Self.diagnostics).record(
@@ -178,6 +202,25 @@ public struct HikersView: View {
         ) {
             Button(playText("close"), role: .cancel) {}
         }
+        .alert(
+            playText("recovery.replace"),
+            isPresented: Binding(
+                get: { studio.awaitingRecovery },
+                set: { if !$0 { studio.resolveRecovery(accept: false) } }
+            )
+        ) {
+            Button(playText("recovery.start"), role: .destructive) {
+                if let id = studio.recoveryAsset, !accessible(id) {
+                    studio.resolveRecovery(accept: false)
+                    message = playText("error.open")
+                } else {
+                    studio.resolveRecovery(accept: true)
+                }
+            }
+            Button(playText("cancel"), role: .cancel) { studio.resolveRecovery(accept: false) }
+        } message: {
+            Text(playText("recovery.details"))
+        }
         .confirmationDialog(
             playText(studio.recovering ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
             titleVisibility: .visible
@@ -197,11 +240,10 @@ public struct HikersView: View {
         }
     }
 
-    private func checkpoint(_ trigger: Reason) {
+    private func checkpoint(_ trigger: Reason, trace: Trace? = nil) {
         lastCheckpoint = now
         do {
-            try studio.checkpoint(trigger)
-            if saveFailed { Trace(Self.diagnostics).record(.saveRecovered, .notice) }
+            try studio.checkpoint(trigger, trace: trace, recovering: saveFailed)
             saveFailed = false
         } catch {
             if !saveFailed { message = playText.feedback(.saveError) }
@@ -227,9 +269,9 @@ public struct HikersView: View {
         let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
         let dockWidth = studio.game.grabbed == nil ? margin : nil
         return ZStack {
-            if studio.onFrame { NightSky() }
+            if studio.onFrame { backdrop(field, area: area, insets: insets) }
             Stage(
-                studio: studio, field: field, building: $building, overBox: $overBox,
+                studio: studio, field: field, day: clock.sky.almanac, building: $building, overBox: $overBox,
                 selectPhoto: selectPhoto, floating: floating, location: location, turnPage: turnPage
             )
             VStack(spacing: 0) {
@@ -425,9 +467,35 @@ public struct HikersView: View {
         }
     }
 
+    @ViewBuilder private func backdrop(_ field: Field, area: CGSize, insets: EdgeInsets) -> some View {
+        let top = max(10, insets.top) + 44
+        let safe = CGRect(
+            x: insets.leading, y: top, width: max(0, area.width - insets.leading - insets.trailing),
+            height: max(0, area.height - insets.bottom - top))
+        let layout = SkyLayout(
+            size: area, safe: safe, photo: field.printRect, opening: true,
+            grounded: clock.sky.almanac.motif.grounded)
+        let animate = !reduceMotion
+        let time = animate ? Landscape.time(at: studio.game.tick) : 0
+        let touch =
+            animate
+            ? studio.game.ripple.map { wave in
+                Landscape.Touch(
+                    point: CGPoint(
+                        x: field.rect.minX + wave.point.x * field.scale,
+                        y: field.rect.minY + wave.point.y * field.scale), age: wave.age)
+            } : nil
+        SkyBackground(
+            landscape: Landscape(
+                sky: clock.sky, layout: layout, time: time, touch: touch, quiet: reduceMotion)
+        )
+        .equatable()
+    }
+
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let height: Double = studio.onFrame ? (canReset ? 296 : 248) : 438
+        let menuHeight: Double = studio.onFrame ? (canReset ? 296 : 248) : 438
+        let height = menuHeight + (clock.unavailable ? 120 : 56)
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
             ScrollView {
@@ -476,6 +544,26 @@ public struct HikersView: View {
                                     maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
+                    }
+                    Divider()
+                    Button {
+                        localSky.toggle()
+                    } label: {
+                        HStack {
+                            Label(playText("sky.local"), systemImage: "sun.max")
+                            Spacer()
+                            Image(systemName: localSky ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(localSky ? gold : cream)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(localSky ? .isSelected : [])
+                    .accessibilityIdentifier("local-sky")
+                    if localSky && clock.unavailable {
+                        Text(playText("sky.fallback")).font(.footnote)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if canReset {
                         option(
@@ -529,7 +617,9 @@ public struct HikersView: View {
 
     private func refreshLibrary() {
         // Opening the empty frame or a directly imported file needs no library enumeration.
-        guard studio.asset != nil || studio.pendingRestore?.asset != nil else { return }
+        guard studio.asset != nil || studio.pendingRestore?.asset != nil || studio.recoveryAsset != nil else {
+            return
+        }
         if fixtures.isEmpty { library.refresh() }
         if let id = studio.asset, !accessible(id) {
             if loading { cancelTask() }
@@ -588,22 +678,40 @@ public struct HikersView: View {
             return
         }
         let source = studio.world.state.id
+        let trace = Trace(Self.diagnostics)
+        trace.record(.photoStarted, .notice, reason: .picker)
         loading = true
         task = Task {
             defer { if !Task.isCancelled { loading = false; previewImage = nil; studio.pageOffset = 0 } }
+            var stage = Reason.decode
             do {
                 let image: CGImage
-                if let preview { image = preview } else { image = try await library.image(id) }
+                if let preview {
+                    image = preview
+                } else {
+                    image = try await Trace.$current.withValue(trace) { try await library.image(id) }
+                }
                 try Task.checkCancellation()
                 guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
                 previewImage = image
-                let paths =
-                    try studio.needsAnalysis(image, asset: id) ? try await Photo.analyze(image).paths : []
+                stage = .layout
+                var paths = [Ridge]()
+                if try studio.needsAnalysis(image, asset: id) {
+                    stage = .vision
+                    paths = try await trace.measure("Photo analysis") { try await Photo.analyze(image).paths }
+                }
                 try Task.checkCancellation()
                 guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
-                studio.importPhoto(image, original: nil, paths: paths, asset: id)
+                Trace.$current.withValue(trace) {
+                    studio.importPhoto(image, original: nil, paths: paths, asset: id)
+                }
             } catch {
-                if !Task.isCancelled { message = playText("error.open") }
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage)
+                    return
+                }
+                trace.record(.photoFailed, .error, reason: stage, error: error)
+                message = playText("error.open")
             }
         }
     }
@@ -758,14 +866,14 @@ public struct HikersView: View {
         return VStack(spacing: 8) {
             Text(playText("path.\(draft.instruction.rawValue)")).font(.subheadline.bold())
             HStack {
-                Button(playText("cancel")) { studio.draft = nil }.accessibilityIdentifier("cancel")
+                Button(playText("cancel")) { studio.cancelEdit() }.accessibilityIdentifier("cancel")
                 if !empty {
                     Button(draft.erase ? playText("path.pen") : playText("path.eraser")) {
                         studio.draft?.erase.toggle()
                     }.accessibilityIdentifier("switch-tool")
                 }
                 Button(playText("path.done")) {
-                    studio.commit(); checkpoint(.edit)
+                    studio.commit(); checkpoint(.edit, trace: draft.trace)
                 }.disabled(empty).accessibilityIdentifier("commit")
             }.buttonStyle(.bordered).controlSize(.regular).frame(minHeight: 44)
         }.multilineTextAlignment(.center).padding(10).frame(maxWidth: .infinity).background(ink)
@@ -863,9 +971,11 @@ public struct HikersView: View {
                     try await Photo.openFile(bytes)
                 }
                 try Task.checkCancellation()
-                studio.importPhoto(
-                    photo.image, original: original, paths: photo.paths,
-                    key: key)
+                Trace.$current.withValue(trace) {
+                    studio.importPhoto(
+                        photo.image, original: original, paths: photo.paths,
+                        key: key)
+                }
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     trace.record(.cancelled, reason: stage); return
@@ -970,7 +1080,7 @@ private struct DiagnosticPanel: View {
                     if deleted {
                         Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
                     } else if report == nil {
-                        ProgressView()
+                        ProgressView(playText("report.loading"))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -984,7 +1094,7 @@ private struct DiagnosticPanel: View {
                     .confirmationDialog(
                         playText("report.confirm"), isPresented: $confirming, titleVisibility: .visible
                     ) {
-                        Button(playText("report.delete"), role: .destructive) {
+                        Button(playText("report.clear"), role: .destructive) {
                             Task {
                                 do {
                                     try await diagnostics.clear()

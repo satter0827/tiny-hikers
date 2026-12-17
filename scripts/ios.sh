@@ -15,11 +15,14 @@ case "$action" in
     xcrun lipo "$app/TinyHikers" -verify_arch arm64
     plutil -extract NSPhotoLibraryUsageDescription raw "$app/Info.plist"
     plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
-    plutil -lint "$app/PrivacyInfo.xcprivacy"
     test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "Photokotoko"
     sh scripts/check-localizations.sh "$app"
     test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = "AppIcon"
     test -s "$app/Assets.car"
+    plutil -lint "$app/PrivacyInfo.xcprivacy"
+    binary=$(xcrun dwarfdump --uuid "$app/TinyHikers" | awk '/arm64/ {print $2}')
+    symbols=$(xcrun dwarfdump --uuid "$app.dSYM" | awk '/arm64/ {print $2}')
+    test -n "$binary" && test "$binary" = "$symbols" || exit 1
     ;;
   device)
     : "${DEVICE_ID:?Set DEVICE_ID to the paired iPhone identifier}"

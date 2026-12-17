@@ -5,6 +5,7 @@ public enum Play {
     public static let arm = 53.0
     public static let ropeReach = 266.0
     static let minimumRopeLength = 10.0
+    static let balloonsPerPerson = 3
     public static let landingDuration = 0.32
     static let deadline = Simulation.frequency * 8
     static let padRadius = 27.0
@@ -61,13 +62,25 @@ extension Simulation {
         }.max { $0.point.y < $1.point.y }
     }
 
+    private func accepts(_ kind: Kind, person: Actor) -> Bool {
+        guard person.kind.person && person.available else { return false }
+        switch kind {
+        case .rope: return true
+        case .balloon: return actors.filter { $0.tether == person.id }.count < Play.balloonsPerPerson
+        default: return false
+        }
+    }
+
     func recipient(for kind: Kind, near p: CGPoint) -> Int? {
         guard kind == .rope || kind == .balloon else { return nil }
         return actors.indices.filter { i in
-            let a = actors[i]
-            return a.kind.person && a.available && a.center.distance(to: p) < 46
-                && (kind != .balloon || actors.filter { $0.tether == a.id }.count < 3)
+            actors[i].center.distance(to: p) < 46 && accepts(kind, person: actors[i])
         }.min { actors[$0].center.distance(to: p) < actors[$1].center.distance(to: p) }
+    }
+
+    package func canGive(_ kind: Kind, to person: Actor) -> Bool {
+        canAdd(kind) && accepts(kind, person: person)
+            && (kind != .rope || anchor(above: person) != nil)
     }
 
     mutating func attach(_ gear: Int, to i: Int) {

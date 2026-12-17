@@ -104,6 +104,7 @@
         TARGETED_DEVICE_FAMILY = 1;
         SWIFT_VERSION = 6.0;
         GENERATE_INFOPLIST_FILE = YES;
+        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
         SWIFT_COMPILATION_MODE = wholemodule;
         VALIDATE_PRODUCT = YES;
       };

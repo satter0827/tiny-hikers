@@ -75,6 +75,7 @@ struct Camera: Equatable {
 
 struct Draft {
     var paths: [Ridge]
+    var trace: Trace?
     var erase = false {
         didSet { invalid = false }
     }
@@ -130,6 +131,9 @@ struct Draft {
         case saveError, peopleLimit, itemLimit, chooseEnds, bridge(Terrain.BridgeIssue)
     }
     var feedback: Feedback?
+    private var recovery: (photo: World, paused: Bool, trace: Trace?)?
+    var awaitingRecovery: Bool { recovery != nil }
+    var recoveryAsset: String? { recovery?.photo.state.asset }
     private var personalWorld: World { home?.world ?? world }
     var asset: String? { personalWorld.state.asset }
     var pendingRestore: World.State?
@@ -173,11 +177,12 @@ struct Draft {
         }
     }
 
-    func checkpoint(_ trigger: Reason = .world) throws {
+    func checkpoint(_ trigger: Reason = .world, trace: Trace? = nil, recovering: Bool = false) throws {
         guard let store, case .photo = world.background else { return }
-        if let trace = operation() {
+        if let trace = trace ?? operation() {
             trace.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
             try trace.measure("Checkpoint") { try store.write(world) }
+            if recovering { trace.record(.saveRecovered, .notice) }
         } else {
             try store.write(world)
         }
@@ -196,10 +201,18 @@ struct Draft {
     private func operation() -> Trace? { diagnostics.map(Trace.init) }
 
     func grab(_ id: Int) {
-        dragTrace = operation()
+        let trace = operation()
+        let occupied = game.grabbed != nil
         game.grab(id)
-        dragTrace?.record(
-            .grab, Evidence(tick: game.tick, actor: id, floor: game.actors.first { $0.id == id }?.floor))
+        let actor = game.actors.first { $0.id == id }
+        guard !occupied, game.grabbed == id else {
+            trace?.record(
+                .rejected, .notice, reason: actor == nil ? .missingActor : .placement,
+                Evidence(tick: game.tick, actor: id))
+            return
+        }
+        dragTrace = trace
+        trace?.record(.grab, Evidence(tick: game.tick, actor: id, kind: actor?.kind, floor: actor?.floor))
     }
 
     func drag(to point: CGPoint, feeling: Double = 0, paused: Bool = false, viewport: CGRect? = nil) {
@@ -228,10 +241,13 @@ struct Draft {
             accepted = game.release(
                 velocity: velocity, feeling: feeling, viewport: viewport, screenScale: screenScale)
         }
-        if let id {
-            dragTrace?.record(
+        if let id, let trace = dragTrace {
+            let item = game.actors.first { $0.id == id }
+            trace.record(
                 accepted ? .release : .rejected, reason: interrupted ? .interrupted : .placement,
-                Evidence(tick: game.tick, actor: id))
+                Evidence(
+                    tick: game.tick, actor: id, kind: item?.kind,
+                    related: accepted ? recipient(of: item) : nil, floor: item?.floor, action: item?.action))
         }
         dragTrace = nil
         return accepted
@@ -241,13 +257,16 @@ struct Draft {
         let trace = operation()
         let before = game
         game.tap(id)
-        trace?.record(.tap, Evidence(tick: game.tick, actor: id))
+        guard let actor = before.actors.first(where: { $0.id == id && $0.visible }) else {
+            trace?.record(.rejected, .notice, reason: .missingActor, Evidence(tick: game.tick, actor: id))
+            return
+        }
+        trace?.record(.tap, Evidence(tick: game.tick, actor: id, kind: actor.kind))
         trace?.changes(from: before, to: game, target: id, reason: .impact)
     }
 
     func call(to point: CGPoint, all: Bool = false) {
-        game.call(to: point, all: all)
-        operation()?.record(.call, Evidence(tick: game.tick, count: all ? game.population : nil))
+        Trace.$current.withValue(operation()) { game.call(to: point, all: all) }
     }
 
     var size: CGSize { game.size }
@@ -338,7 +357,7 @@ struct Draft {
     private func replace(_ new: World) {
         resume()
         motion = operation()
-        world = new; paused = false; ropeHint = nil
+        world = new; recovery = nil; paused = false; ropeHint = nil
         pageOffset = 0; neighbors = [:]; directions = []
         camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
     }
@@ -359,6 +378,8 @@ struct Draft {
         _ image: CGImage, original: URL?, paths: [Ridge], asset: String? = nil,
         key: String? = nil
     ) {
+        guard !awaitingRecovery else { return }
+        let trace = Trace.current ?? operation()
         let old = personalWorld
         let wasPaused = home?.paused ?? paused
         let aspect = Double(image.width) / Double(image.height)
@@ -383,10 +404,40 @@ struct Draft {
                 next.moveTeam(from: old.state.game)
                 photo = World(image: image, original: original, game: next, asset: asset, key: identity)
             }
-            try Trace.$current.withValue(Trace.current ?? operation()) { try store?.write(photo) }
+            // Paging never replaces an unreadable save. Only an explicit import from the empty frame can do that.
+            if old.image == nil, pendingRestore == nil, store?.hasManifest == true {
+                recovery = (photo, wasPaused, trace)
+                trace?.record(.recoveryRequested)
+                return
+            }
+            install(photo, paused: wasPaused, trace: trace)
+        } catch {
+            trace?.record(.saveFailed, .error, reason: .layout, error: error)
+            feedback = .saveError
+        }
+    }
+
+    func resolveRecovery(accept: Bool) {
+        guard let recovery else { return }
+        self.recovery = nil
+        guard accept else {
+            recovery.trace?.record(.cancelled, reason: .photo)
+            return
+        }
+        install(recovery.photo, paused: recovery.paused, trace: recovery.trace)
+    }
+
+    private func install(_ photo: World, paused: Bool, trace: Trace?) {
+        do {
+            if let trace {
+                try trace.measure("Checkpoint") { try store?.write(photo) }
+            } else {
+                try store?.write(photo)
+            }
             home = nil; pendingRestore = nil
             replace(photo)
-            paused = wasPaused
+            self.paused = paused
+            trace?.record(.committed, Evidence(tick: game.tick, count: game.paths.count))
         } catch {
             feedback = .saveError
         }
@@ -409,9 +460,16 @@ struct Draft {
 
     func edit() {
         guard world.image != nil, draft == nil else { return }
-        operation()?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
+        let trace = operation()
+        trace?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
         interrupt(); anchor = nil
-        draft = Draft(paths: game.paths)
+        draft = Draft(paths: game.paths, trace: trace)
+    }
+
+    func cancelEdit() {
+        guard let draft else { return }
+        draft.trace?.record(.cancelled, reason: .edit)
+        self.draft = nil
     }
 
     func commit() {
@@ -421,7 +479,7 @@ struct Draft {
             deleted = nil
         }
         self.draft = nil
-        operation()?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
+        draft.trace?.record(.committed, Evidence(tick: game.tick, count: draft.paths.count))
     }
 
     func place(
@@ -455,10 +513,29 @@ struct Draft {
         let id = game.drop(
             kind, at: entry, velocity: velocity, handOff: point != nil, feeling: feeling, reserving: deleted)
         if id == nil && kind == .rope { ropeHint = UUID() }
-        operation()?.record(
+        recordPlacement(kind, id: id)
+    }
+
+    func give(_ kind: Kind, to personID: Int) {
+        guard !onFrame else { return }
+        let id = game.give(kind, to: personID)
+        recordPlacement(kind, id: id, requested: personID)
+    }
+
+    private func recipient(of item: Actor?) -> Int? {
+        guard let item else { return nil }
+        if item.kind == .rope { return game.actors.first { $0.support == item.id }?.id }
+        return item.tether
+    }
+
+    private func recordPlacement(_ kind: Kind, id: Int?, requested: Int? = nil) {
+        guard let trace = operation() else { return }
+        let item = game.actors.first { $0.id == id }
+        trace.record(
             id == nil ? .rejected : .added, reason: .placement,
-            Evidence(tick: game.tick, actor: id, kind: kind, floor: id == nil ? nil : game.actors.last?.floor)
-        )
+            Evidence(
+                tick: game.tick, actor: id, kind: kind,
+                related: id == nil ? requested : recipient(of: item), floor: item?.floor))
     }
     func bridgePoint(_ point: CGPoint) {
         if let anchor {
@@ -491,7 +568,8 @@ struct Draft {
     }
     func putAway(_ id: Int) {
         guard !onFrame else { return }
-        let trace = dragTrace ?? operation()
+        let dragging = game.grabbed == id
+        let trace = dragging ? dragTrace : operation()
         let before = game
         guard let removed = game.remove(id) else {
             trace?.record(.rejected, .notice, reason: .missingActor, Evidence(tick: game.tick, actor: id))
@@ -500,7 +578,7 @@ struct Draft {
         deleted = removed
         trace?.record(.removed, Evidence(tick: game.tick, actor: id, kind: removed.kind))
         trace?.changes(from: before, to: game, target: id, reason: .bridgeRemoved)
-        dragTrace = nil
+        if dragging { dragTrace = nil }
     }
     func undo() {
         guard let deleted else { return }

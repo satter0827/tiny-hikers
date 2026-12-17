@@ -42,11 +42,25 @@ extension Simulation {
     }
 }
 
+extension Actor {
+    package var canGreet: Bool {
+        kind.person && settled && !responding && !onFinger && !reaching && !peeking
+            && (action == .idle || action == .walk)
+    }
+}
+
 public struct Frame: Sendable, Equatable {
     public let size: CGSize
-    public let actors: [Actor]
+    public private(set) var actors: [Actor]
     public let tick: Int
     public var sounds: [SoundEvent]
+    package func showing(_ pose: Actor) -> Frame {
+        guard let i = actors.firstIndex(where: { $0.id == pose.id }) else { return self }
+        var result = self
+        result.actors[i] = pose
+        return result
+    }
+
     public init(_ simulation: Simulation) {
         size = simulation.size; actors = simulation.actors; tick = simulation.tick
         sounds = simulation.sounds + simulation.pendingSounds
