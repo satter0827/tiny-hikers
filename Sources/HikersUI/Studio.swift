@@ -126,9 +126,8 @@ struct Draft {
     var playing = false
     var index = 0
     var deleted: Actor?
-    var anchor: CGPoint?
     enum Feedback: Equatable {
-        case saveError, peopleLimit, itemLimit, chooseEnds, bridge(Terrain.BridgeIssue)
+        case saveError, peopleLimit, itemLimit, noGap
     }
     var feedback: Feedback?
     private var recovery: (photo: World, paused: Bool, trace: Trace?)?
@@ -240,6 +239,7 @@ struct Draft {
         } else {
             accepted = game.release(
                 velocity: velocity, feeling: feeling, viewport: viewport, screenScale: screenScale)
+            if let removed = game.departed { deleted = removed }
         }
         if let id, let trace = dragTrace {
             let item = game.actors.first { $0.id == id }
@@ -316,7 +316,7 @@ struct Draft {
     }
     func capture() {
         guard !onFrame, draft == nil else { return }
-        interrupt(); anchor = nil
+        interrupt()
         clip = recording.capture(game); index = clip.count - 1
         operation()?.record(.captured, Evidence(tick: game.tick, count: clip.count))
     }
@@ -359,7 +359,7 @@ struct Draft {
         motion = operation()
         world = new; recovery = nil; paused = false; ropeHint = nil
         pageOffset = 0; neighbors = [:]; directions = []
-        camera = Camera(); recording = Recording(); deleted = nil; draft = nil; anchor = nil
+        camera = Camera(); recording = Recording(); deleted = nil; draft = nil
     }
 
     func needsAnalysis(_ image: CGImage, asset: String) throws -> Bool {
@@ -469,7 +469,7 @@ struct Draft {
         guard world.image != nil, draft == nil else { return }
         let trace = operation()
         trace?.record(.edit, Evidence(tick: game.tick, count: game.paths.count))
-        interrupt(); anchor = nil
+        interrupt()
         draft = Draft(paths: game.paths, trace: trace)
     }
 
@@ -491,20 +491,24 @@ struct Draft {
 
     func place(
         _ kind: Kind, at point: CGPoint? = nil, viewport: CGRect? = nil, velocity: CGPoint = .zero,
-        feeling: Double = 0
+        feeling: Double = 0, scale: Double = 1
     ) {
         guard !onFrame else { return }
-        anchor = nil
         guard game.canAdd(kind) else {
             operation()?.record(.rejected, .notice, reason: .limit, Evidence(tick: game.tick, kind: kind))
             feedback = kind.person ? .peopleLimit : .itemLimit
             return
         }
+        let view = viewport ?? CGRect(origin: .zero, size: game.size)
         if kind == .bridge {
-            if let point { bridgePoint(point) } else { feedback = .chooseEnds }
+            let span = game.bridge(near: point, in: view, scale: scale)
+            let id = span.flatMap { game.addBridge($0) }
+            operation()?.record(
+                id == nil ? .rejected : .added, reason: .bridgeSpan,
+                Evidence(tick: game.tick, actor: id, kind: .bridge))
+            if id == nil { feedback = .noGap }
             return
         }
-        let view = viewport ?? CGRect(origin: .zero, size: game.size)
         let step = Double(game.actors.count % 7 + 1) / 8
         // A tray tap aims inside the current crop. A direct drag keeps its own position.
         let foot = game.floors.lazy.compactMap { path -> CGPoint? in
@@ -544,23 +548,6 @@ struct Draft {
                 tick: game.tick, actor: id, kind: kind,
                 related: id == nil ? requested : recipient(of: item), floor: item?.floor))
     }
-    func bridgePoint(_ point: CGPoint) {
-        if let anchor {
-            guard game.canAdd(.bridge) else { feedback = .itemLimit; return }
-            guard let end = game.paths.nearest(point)?.point else { feedback = .chooseEnds; return }
-            if let issue = Terrain.bridgeIssue(anchor, end) {
-                feedback = .bridge(issue)
-            } else if let id = game.addBridge(from: anchor, to: end) {
-                operation()?.record(
-                    .added, reason: .bridgeSpan, Evidence(tick: game.tick, actor: id, kind: .bridge))
-                self.anchor = nil
-            } else {
-                feedback = .chooseEnds
-            }
-        } else {
-            anchor = game.paths.nearest(point)?.point
-        }
-    }
     func finishDrag(
         _ id: Int, overDock: Bool, velocity: CGPoint, feeling: Double = 0, viewport: CGRect? = nil,
         screenScale: Double = 1
@@ -570,7 +557,11 @@ struct Draft {
             putAway(id)
         } else if !release(velocity: velocity, feeling: feeling, viewport: viewport, screenScale: screenScale)
         {
-            ropeHint = UUID()
+            if game.actors.contains(where: { $0.id == id && $0.kind == .bridge }) {
+                feedback = .noGap
+            } else {
+                ropeHint = UUID()
+            }
         }
     }
     func putAway(_ id: Int) {

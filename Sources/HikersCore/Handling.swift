@@ -149,7 +149,7 @@ extension Simulation {
         guard abs(x - p.x) <= Hand.radius else { return false }
         a.launch(.zero); a.action = .dangling; a.onFinger = true
         a.position = p; a.angle = 0
-        hand.rider = a.id; exits[a.id] = nil; emit(.catching, a)
+        hand.rider = a.id; invalidateFlight(a.id); emit(.catching, a)
         return true
     }
 }

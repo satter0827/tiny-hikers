@@ -154,7 +154,7 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     g.advance(18)
     #expect(g.actors[0].position.y == height)
     g.drop(.balloon, at: g.actors[0].center)
-    g.advance(100)
+    g.advance(20)
     #expect(g.actors[0].position.y < height && g.actors[0].position.y >= 132)
     #expect(g.isRestorable)
     g.tap(g.actors[3].id)
@@ -212,7 +212,6 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
         game.add(.red, at: lower.at(140))
         game.actors[2].launch(.zero)
         game.actors[2].peril = .absent(1)
-        if seed % 3 == 0 { game.lost = LostGear(kind: .rice, tick: 0) }
         game.step()
         guard case .returning(let trip) = game.actors[2].peril else {
             Issue.record("帰還が始まらない"); return
@@ -227,10 +226,9 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
             game.advance(130); copy.advance(130)
             #expect(game.actors == copy.actors)
             #expect(game.actors[2].peril == nil)
-            if trip.style == .souvenir { #expect(game.actors.filter { $0.kind == .rice }.count == 1) }
         }
     }
-    #expect(seen == [.climb, .balloons, .chute, .tent, .rescue, .rebound, .souvenir])
+    #expect(seen == [.climb, .balloons, .chute, .tent, .rescue, .rebound])
 }
 
 @Test func groupReturnAndLossOfEquipment() {
@@ -239,12 +237,12 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     g.drop(.tent, at: gap)
     g.advance(50)
     #expect(g.population == 12 && g.actors.count == 12)
-    #expect(g.lost?.kind == .tent && g.actors.allSatisfy { !$0.visible })
+    #expect(g.actors.allSatisfy { !$0.visible })
     g.advance(208)
     #expect(g.actors.allSatisfy { $0.peril == nil && $0.floor != nil })
     #expect(Set(g.actors.map(\.lastReturn)).count == 1)
     g.advance(300)
-    #expect(g.lost == nil)
+    #expect(g.actors.allSatisfy { $0.kind.person })
 }
 
 @Test func smoothBackgroundAndLayeredEdges() throws {

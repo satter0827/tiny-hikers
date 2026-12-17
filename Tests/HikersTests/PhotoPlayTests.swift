@@ -238,7 +238,7 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     #expect(game.actors.count == 2 && game.actors.last?.carriedBy == owner)
     for _ in 0..<30 { game.step() }
     #expect(game.actors.count == 1 && game.actors.first?.id == owner)
-    #expect(game.lost == nil && game.isRestorable)
+    #expect(game.departed == nil && game.isRestorable)
 }
 
 @Test func tentDoorsKeepTheSameVisitorAndCancelSafely() throws {
@@ -265,17 +265,9 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     #expect(moved.actors[0].floor == 0 && moved.actors[0].doorway == nil)
 }
 
-@Test func bridgePlacementGuideMatchesItsDeck() throws {
-    var game = Simulation(paths: [trail], aspect: 1, seed: 18)
-    let bridge = game.addBridge(from: trail.at(90), to: trail.at(225))
-    let id = try #require(bridge)
-    game.grab(id)
-    let point = trail.at(247)
-    game.drag(to: point)
-    let preview = try #require(game.movedBridge(to: point))
-    game.release()
-    #expect(game.actors.first?.span == preview)
-    #expect(game.movedBridge(to: point) == nil)
+@Test func ropeAnchorAtTheEdgeOfAPath() {
+    let game = Simulation(paths: [trail], aspect: 1, seed: 18)
+    let point = trail.at(trail.left)
     #expect(game.ropeAnchor(near: point) == point)
 }
 

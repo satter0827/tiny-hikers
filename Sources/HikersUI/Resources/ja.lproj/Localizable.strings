@@ -73,14 +73,6 @@
 "path.done" = "完成";
 "path.middle" = "写真の真ん中に道を描く";
 "path.remove" = "%ld本目の道を消す";
-"path.left" = "%ld本目の道の左端";
-"path.right" = "%ld本目の道の右端";
-"bridge.start" = "道の上で、つり橋の片方の端を選んでください。";
-"bridge.end" = "橋の反対側までなぞるか、終点をタップしてください。";
-"bridge.cancel" = "つり橋をかけるのをキャンセル";
-"bridge.ends" = "道の上で、橋の両端を順番に選びます。";
-"bridge.short" = "もう少し離れた場所を選んでください。";
-"bridge.steep" = "橋の傾きが急すぎます。最初の場所と高さが近いところを選んでください。";
 "rope.hint" = "下に空きのある道にロープを掛けてください。";
 "limit.people" = "こびとは%ld人までです。ひとりしまうと、新しい仲間を増やせます。";
 "limit.toys" = "遊び道具は%ld個までです。ひとつしまうと、また置けます。";
@@ -91,6 +83,8 @@
 "kind.tent" = "テント";
 "kind.ball" = "ボール";
 "kind.spring" = "トランポリン";
+"bridge.noGap" = "道の切れ目に橋を重ねて、黄色い線が出たら指を離してください。";
+"bridge.between" = "%ld本目と%ld本目の道につり橋をかける";
 "kind.bridge" = "つり橋";
 "kind.seesaw" = "シーソー";
 "kind.rope" = "ロープ";

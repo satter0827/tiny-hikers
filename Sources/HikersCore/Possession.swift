@@ -2,6 +2,8 @@ import Foundation
 
 enum Possession {
     static let reach = 265.0
+    static let passReach = 370.0
+    static let catchRadius = 33.0
     static let hand = 46.0
     static let protection = 0.32
     static let windup = 0.62
@@ -9,7 +11,18 @@ enum Possession {
     static let snack = 1.5
 }
 
+extension Actor {
+    func ignoresContact(with other: Actor) -> Bool {
+        kind == .ball && (passer == other.id || (receiver == other.id && velocity.y < 0))
+    }
+}
+
 extension Simulation {
+    private func canReceive(_ a: Actor) -> Bool {
+        a.kind.person && a.settled && !a.keen && !a.responding && a.contactDelay <= 0
+            && !actors.contains { $0.carriedBy == a.id }
+    }
+
     private func playmate(for person: Actor, range: Double, sameFloor: Bool = false) -> Int? {
         actors.indices.filter { i in
             let a = actors[i]
@@ -25,6 +38,7 @@ extension Simulation {
 
     mutating func claim(_ i: Int, by a: inout Actor, transfer: Bool = false) {
         guard !actors.contains(where: { $0.carriedBy == a.id }) else { return }
+        invalidateFlight(actors[i].id)
         let count = transfer ? actors[i].transfers + 1 : 0
         actors[i].launch(.zero)
         actors[i].angle = 0; actors[i].transfers = count
@@ -33,11 +47,15 @@ extension Simulation {
         Trace.current?.record(.pickedUp, Evidence(tick: tick, actor: actors[i].id, related: a.id))
         let ball = actors[i].kind == .ball
         if ball { emit(.catching, a) }
-        if let j = playmate(for: a, range: Possession.reach, sameFloor: !ball), let f = a.floor {
+        let friend =
+            ball
+            ? trajectory(from: a, ball: actors[i])?.recipient
+            : playmate(for: a, range: Possession.reach, sameFloor: true)
+        if let j = friend, let f = a.floor {
             let other = actors[j]
             a.facing = other.position.x < a.position.x ? -1 : 1
             if ball {
-                a.action = .wave; a.wait = Possession.windup
+                a.action = .wave; a.wait = Possession.windup + Self.dt
                 actors[j].facing = -a.facing; actors[j].action = .wave;
                 actors[j].wait = Possession.windup + 2 * Self.dt
             } else {
@@ -60,27 +78,70 @@ extension Simulation {
         emit(.chew, owner)
     }
 
+    private struct Pass {
+        let recipient: Int
+        let start, velocity: CGPoint
+        let duration: Double
+    }
+
+    private func trajectory(from owner: Actor, ball: Actor) -> Pass? {
+        let ground = floors
+        func distance(_ i: Int) -> Double { actors[i].position.distance(to: owner.position) }
+        let candidates = actors.indices.filter {
+            actors[$0].id != owner.id && canReceive(actors[$0]) && distance($0) <= Possession.passReach
+        }.sorted { a, b in
+            let differentLevel = abs(actors[a].position.y - owner.position.y) > Kind.ball.height
+            let otherLevel = abs(actors[b].position.y - owner.position.y) > Kind.ball.height
+            return differentLevel != otherLevel ? differentLevel : distance(a) < distance(b)
+        }
+        for index in candidates {
+            let friend = actors[index]
+            let dx = friend.position.x - owner.position.x
+            let start = owner.position.offset(dx.bounded(-22, 22), -20)
+            let end = friend.center.offset(0, Kind.ball.height / 2)
+            let top = min(start.y, end.y)
+            guard top > Kind.ball.height + 2 else { continue }
+            // Gravity precedes movement each tick. Solve for a descending arrival at hand height.
+            let apex = max(Kind.ball.height + 1, top - 33 - abs(dx) * 0.06)
+            let duration = sqrt(2 * (start.y - apex) / Self.gravity) + sqrt(2 * (end.y - apex) / Self.gravity)
+            let steps = Int((duration / Self.dt).rounded(.down))
+            guard steps > 0 else { continue }
+            let t = Double(steps) * Self.dt
+            let velocity = CGPoint(
+                x: (end.x - start.x) / t, y: (end.y - start.y) / t - Self.gravity * (t + Self.dt) / 2)
+            var trial = ball
+            trial.position = start
+            trial.launch(velocity)
+            for _ in 0..<steps {
+                let old = trial.position
+                advanceFlight(&trial, balloons: 0)
+                if surface(trial, from: old, on: ground) != nil { break }
+                if trial.velocity.y > 0 && trial.center.distance(to: friend.center) <= Possession.catchRadius
+                {
+                    return Pass(recipient: index, start: start, velocity: velocity, duration: t)
+                }
+            }
+        }
+        return nil
+    }
+
     private mutating func pass(_ i: Int, from j: Int) {
         let owner = actors[j]
-        let friend = playmate(for: owner, range: Possession.reach)
-        let direction = friend.map { actors[$0].position.x < owner.position.x ? -1.0 : 1.0 } ?? owner.facing
-        let start = owner.position.offset(direction * 24, -20)
+        let pass = trajectory(from: owner, ball: actors[i])
+        let direction = pass.map { $0.velocity.x < 0 ? -1.0 : 1.0 } ?? owner.facing
+        let start = pass?.start ?? owner.position.offset(direction * 24, -20)
         actors[i].position = start
-        var speed = CGPoint(x: direction * 144, y: 0)
-        if let friend {
-            let goal = actors[friend].position.offset(0, -18)
-            let time = (start.distance(to: goal) / 340).bounded(0.36, 0.78)
-            speed = CGPoint(
-                x: (goal.x - start.x) / time,
-                y: (goal.y - start.y) / time - Self.gravity * (time + Self.dt) / 2)
-            actors[friend].wait = time
-            actors[friend].action = .wave
+        let speed = pass?.velocity ?? CGPoint(x: direction * 144, y: 0)
+        if let pass {
+            actors[pass.recipient].wait = pass.duration
+            actors[pass.recipient].action = .wave
         } else if let f = owner.floor {
             actors[j].goal = floors[f].at(start.x + direction * 64)
         }
         actors[j].facing = direction; actors[j].wait = 0.22; actors[j].action = .wave
         actors[i].launch(speed)
         actors[i].passer = owner.id
+        actors[i].receiver = pass.map { actors[$0.recipient].id }
         emit(.throwing, owner, hypot(speed.x, speed.y) / 460)
     }
 
@@ -93,9 +154,8 @@ extension Simulation {
                 guard item.kind == .ball, let passer = item.passer, item.velocity.y >= 0 else { continue }
                 if let j = actors.indices.first(where: { j in
                     let a = actors[j]
-                    return a.kind.person && a.id != passer && a.settled && !a.keen
-                        && a.center.distance(to: item.center) <= 33
-                        && !actors.contains { $0.carriedBy == a.id }
+                    return a.id != passer && a.center.distance(to: item.center) <= Possession.catchRadius
+                        && canReceive(a)
                 }) {
                     var a = actors[j]; claim(i, by: &a); actors[j] = a
                 }

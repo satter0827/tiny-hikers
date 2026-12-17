@@ -73,14 +73,6 @@
 "path.done" = "完成";
 "path.middle" = "在照片中央畫一條小路";
 "path.remove" = "擦掉第 %ld 條小路";
-"path.left" = "第 %ld 條小路的左端";
-"path.right" = "第 %ld 條小路的右端";
-"bridge.start" = "請在小路上選擇吊橋的起點。";
-"bridge.end" = "拖曳到橋的另一端，或點一下終點。";
-"bridge.cancel" = "取消架橋";
-"bridge.ends" = "在小路上依序選擇吊橋的兩端。";
-"bridge.short" = "請選擇稍遠一點的位置。";
-"bridge.steep" = "吊橋太陡了。請選擇與起點高度相近的位置。";
 "rope.hint" = "請將繩子掛在下方有空間的路上。";
 "limit.people" = "最多可以有 %ld 位登山客。先收起一位，就能加入新夥伴。";
 "limit.toys" = "最多可以放 %ld 個玩具。先收起一個，就能再放一個。";
@@ -91,6 +83,8 @@
 "kind.tent" = "帳篷";
 "kind.ball" = "球";
 "kind.spring" = "彈跳床";
+"bridge.noGap" = "將吊橋拖到兩段路之間，出現黃線後放開手指。";
+"bridge.between" = "用吊橋連接第 %ld 和第 %ld 條路";
 "kind.bridge" = "吊橋";
 "kind.seesaw" = "蹺蹺板";
 "kind.rope" = "繩子";

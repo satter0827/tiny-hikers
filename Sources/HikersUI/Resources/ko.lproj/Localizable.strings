@@ -73,14 +73,6 @@
 "path.done" = "완료";
 "path.middle" = "사진 가운데에 길 그리기";
 "path.remove" = "%ld번째 길 지우기";
-"path.left" = "%ld번째 길 왼쪽 끝";
-"path.right" = "%ld번째 길 오른쪽 끝";
-"bridge.start" = "길 위에서 다리의 한쪽 끝을 선택해 주세요.";
-"bridge.end" = "다리 반대쪽까지 끌거나 끝점을 탭하세요.";
-"bridge.cancel" = "다리 놓기 취소";
-"bridge.ends" = "길 위에서 다리의 양쪽 끝을 차례로 선택해 주세요.";
-"bridge.short" = "조금 더 먼 곳을 선택하세요.";
-"bridge.steep" = "다리가 너무 가팔라요. 처음 고른 곳과 높이가 비슷한 곳을 선택해 주세요.";
 "rope.hint" = "아래에 여유 공간이 있는 길에 밧줄을 걸어 주세요.";
 "limit.people" = "꼬마는 최대 %ld명까지 함께 놀 수 있어요. 한 명을 치우면 새 친구를 추가할 수 있어요.";
 "limit.toys" = "장난감은 최대 %ld개까지 놓을 수 있어요. 하나를 치우면 다른 장난감을 놓을 수 있어요.";
@@ -91,6 +83,8 @@
 "kind.tent" = "텐트";
 "kind.ball" = "공";
 "kind.spring" = "트램펄린";
+"bridge.noGap" = "길이 끊긴 곳으로 다리를 끌고 가서 노란 선이 나타나면 손을 떼세요.";
+"bridge.between" = "%ld번째 길과 %ld번째 길에 다리 놓기";
 "kind.bridge" = "흔들다리";
 "kind.seesaw" = "시소";
 "kind.rope" = "밧줄";

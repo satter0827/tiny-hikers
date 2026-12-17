@@ -48,7 +48,7 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     for sample in Backdrop.allCases { #expect(strings["sample.\(sample.rawValue)"] != nil) }
     for tool in Draft.Instruction.allCases { #expect(strings["path.\(tool.rawValue)"] != nil) }
     for issue: Studio.Feedback in [
-        .saveError, .peopleLimit, .itemLimit, .chooseEnds, .bridge(.tooShort), .bridge(.tooSteep),
+        .saveError, .peopleLimit, .itemLimit, .noGap,
     ] {
         #expect(
             strings.values.contains(text.feedback(issue))

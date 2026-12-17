@@ -10,11 +10,17 @@ public enum Play {
     static let deadline = Simulation.frequency * 8
     static let padRadius = 27.0
     static let maxLift = 805.0
+    static let springVariation = 0.08
+    static let springDrift = 25.0
+    static let bigBounceChance = 0.10
+    static let bigBounceHeight = 1.20
+    static let exitHorizon = 0.20
     static let exitSpeed = 165.0
     static let floatGravity = 0.58
     static let balloonSpacing = 34.0
     static let balloonMargin = 20.0
     static let balloonTop = Kind.balloon.height + 4
+    package static let popInterval = Int((Double(Simulation.frequency) * 0.18).rounded())
     static let windup = 0.26
     static let shock = 320.0
     static let impactRadius = 37.0
@@ -93,6 +99,7 @@ extension Simulation {
             takeRope(i, gear)
             cue(.rope, actors[gear])
         } else {
+            invalidateFlight(person.id)
             let count = actors.filter { $0.tether == person.id }.count
             if person.support != nil || count >= 1 { actors[i].launch(.zero) }
             actors[gear].launch(.zero); actors[gear].tether = person.id
@@ -102,7 +109,7 @@ extension Simulation {
 
     private mutating func takeRope(_ i: Int, _ k: Int) {
         let rope = actors[k]
-        exits[actors[i].id] = nil
+        invalidateFlight(actors[i].id)
         let reach = rope.gripDistance(to: actors[i].center)
         let speed = actors[i].velocity.x
         actors[i].launch(.zero)
@@ -227,33 +234,6 @@ extension Simulation {
                     attach(k, to: i); break
                 }
             }
-        }
-    }
-
-    mutating func positionBalloons(of owner: Int) {
-        for j in actors.indices where actors[j].tether == owner { moveBalloon(j) }
-    }
-
-    mutating func moveBalloon(_ i: Int) {
-        let b = actors[i]
-        if let id = b.tether, let person = actors.first(where: { $0.id == id && $0.visible }) {
-            let rank = actors.prefix(i).filter { $0.tether == id }.count
-            let n = actors.filter { $0.tether == id }.count
-            let halfSpan = Double(n - 1) * Play.balloonSpacing / 2
-            let dx = Double(rank) * Play.balloonSpacing - halfSpan
-            let margin = Play.balloonMargin + halfSpan
-            let y = person.position.y - person.kind.height - 10
-            // Make room alongside the hat when the path already touches the top of the photo.
-            let side = person.position.x < size.width / 2 ? 1.0 : -1.0
-            let shift = min(max(0, Play.balloonTop - y), 40) / 40 * (halfSpan + 44)
-            let center = (person.position.x + side * shift).bounded(margin, size.width - margin)
-            actors[i].position = CGPoint(x: center + dx, y: max(Play.balloonTop, y + abs(dx) * 0.4))
-        } else {
-            actors[i].tether = nil
-            let dy = max(Play.balloonTop, b.position.y - 56 * Self.dt)
-            let dx = (b.position.x + (b.velocity.x + 8 * sin(Double(tick) * Self.dt)) * Self.dt).bounded(
-                Play.balloonMargin, size.width - Play.balloonMargin)
-            actors[i].position = CGPoint(x: dx, y: dy); actors[i].velocity.x *= 0.96
         }
     }
 
