@@ -27,6 +27,39 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     #expect(vertical.destination(width: 390, speed: -800, available: [1]) == nil)
 }
 
+#if os(macOS)
+    @MainActor @Test func reopeningIdenticalFilesProtectsTheSelectedOriginal() throws {
+        let export = try Delivery(.photo)
+        defer { export.discard() }
+        let directory = export.url.deletingLastPathComponent()
+        let store = WorldStore(directory: directory.appending(path: "play"))
+        let studio = Studio(store: store)
+        let image = Artwork.background(.flan)
+        let first = directory.appending(path: "first.jpg")
+        let second = directory.appending(path: "second.jpg")
+        let bytes = Data([1, 2, 3])
+        let key = WorldStore.digest(bytes)
+        try bytes.write(to: first)
+        try bytes.write(to: second)
+        try Data([4]).write(to: export.url)
+        studio.importPhoto(image, original: first, paths: Backdrop.flan.paths, key: key)
+        studio.place(.tent)
+        studio.paused = true
+        let id = studio.world.state.id
+        studio.importPhoto(image, original: second, paths: [], key: key)
+        #expect(studio.world.state.id == id && studio.paused)
+        #expect(studio.game.actors.contains { $0.kind == .tent })
+        #expect(throws: Delivery.OriginalFile.self) {
+            try export.writeConfirmed(to: second, protecting: studio.original)
+        }
+        #expect(try Data(contentsOf: second) == bytes)
+        #expect(Studio(store: store).original == second)
+        studio.choose(.dogs)
+        studio.importPhoto(image, original: first, paths: [], key: key)
+        #expect(!studio.sampling && studio.original == first && studio.paused)
+    }
+#endif
+
 @MainActor @Test func layoutAndTeamSurviveBrowsingAndPermissionChanges() throws {
     let store = WorldStore(directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: store.directory) }
@@ -437,7 +470,9 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     let resumed = studio.advance(now: 0.18)
     #expect(resumed.allSatisfy { $0.kind != .grab })
     studio.capture()
-    #expect(studio.clip.flatMap(\.sounds).filter { $0.kind == .grab }.count == 1)
+    let replaySounds = studio.clip.flatMap(\.sounds)
+    let grabs = replaySounds.filter { $0.kind == .grab }
+    #expect(grabs.count == 1)
 }
 
 @MainActor @Test func bottomEdgeOnlyDoesNotCreateAnInvisibleRope() {

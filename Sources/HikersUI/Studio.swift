@@ -392,7 +392,14 @@ struct Draft {
                 photo = World(state: pendingRestore, image: image)
             } else {
                 if let identity, old.state.key == identity, World.matches(old.state.game, image: image) {
+                    // File contents identify the layout. The selected path identifies the protected original.
+                    var current = old
+                    if let original, current.state.original != original {
+                        current.state.original = original
+                        try store?.write(current)
+                    }
                     goBack()
+                    world = current
                     return
                 }
                 if let pendingRestore { try store?.archive(pendingRestore) }

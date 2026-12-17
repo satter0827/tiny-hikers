@@ -15,7 +15,7 @@ public struct World: Sendable {
     public struct State: Codable, Sendable {
         public var game: Simulation
         public let id: UUID
-        public let original: URL?
+        public package(set) var original: URL?
         package var asset: String?
         package var key: String?
         fileprivate var pendingRemoval: Set<UUID>?
