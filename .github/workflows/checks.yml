@@ -19,8 +19,8 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-26
-    timeout-minutes: 15
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,8 +29,8 @@ jobs:
 
   iphone:
     needs: mac
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: macos-26-intel
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +40,7 @@ jobs:
         if: success() || failure()
 
   checks:
+    name: ${{ github.event_name == 'pull_request' && 'checks' || 'post-merge' }}
     needs: [mac, iphone]
     if: always()
     runs-on: ubuntu-24.04

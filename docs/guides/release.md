@@ -28,8 +28,9 @@ git diff --exit-code "$selected" HEAD
 DEVICE_ID=識別子 make device-release
 ```
 
-このコマンドはビルドの前後で作業場所に未コミットの変更がなく、手元のコミットが公開中の候補と一致することを確認します。
-開発署名したRelease版をインストールして起動したら、表示されたコミットとPRの最新コミットを照合します。
+ビルドの前後で未コミットの変更がないことと、候補名とコミットが公開中の候補に一致することを確認します。
+インストール前にRelease版の開発署名を検査します。署名を確認できない場合は実機確認用のビルドを一度だけ作り直し、再検査に失敗したらインストールを中止します。
+アプリが起動したら、表示されたコミットとPRの最新コミットを照合します。
 ホーム画面からも起動し、[検証設計](../specifications/verification.md)に沿って次の項目を確認します。
 
 | 実施のタイミング | 確認する内容 |
@@ -50,7 +51,7 @@ PRのコメントに対象コミット、機種、iOS、アプリの版とビル
 
 1. PRの `checks` が成功し、指摘が解決済みで、今回必要な実機確認がすべて合格したことを確認します。
 2. 開発者本人が [iPhone verification](https://github.com/satter0827/tiny-hikers/actions/workflows/device-verification.yml) で、候補名とコミットが一致する実行を開きます。`Review deployments` から `iphone-verification` を選び、`Approve and deploy` で承認します。この操作で記録するのは実機確認の結果です。ストアへの送信は行いません。
-3. GitHubで承認処理が成功したらマージコミットで取り込みます。取り込み後のCIを確認し、`git fetch origin` の後に `git diff --exit-code 検証済みコミット マージコミット` で差分がないことを確かめます。差分や検査の失敗があれば配布を保留します。
+3. GitHubで承認処理が成功したらマージコミットで取り込みます。`main` の `post-merge` の結果を確認し、`git fetch origin` の後に `git diff --exit-code 検証済みコミット マージコミット` で差分がないことを確かめます。差分や検査の失敗があれば配布を保留します。
 
 ### 配布する場合
 

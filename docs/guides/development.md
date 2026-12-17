@@ -79,7 +79,8 @@ git switch --no-track -c feature/photo-navigation origin/develop
 make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testOpeningAndSamples TinyHikersUITests/LaunchTests/testPhotoSurvivesSamplesAndReset"
 ```
 
-指定したテストが実行されなかった場合は失敗します。省略すると全件を実行します。
+指定したテストが実行されなかった場合は失敗します。指定を省略した場合とCIでは、すべてのUIテストを実行します。
+全件の検査では、[必須のUIテスト](../../App/UITests/required.txt)が1件でも欠けると失敗します。必須の操作を追加したり、テスト名を変えたりしたら、この一覧も更新してください。
 端末を指定しない場合は、利用可能な最新のiOSの先頭のiPhoneを使います。
 同じMacの同じ利用者が別のworktreeで同じ端末を指定した場合は、先に始めた検証が終わるまで待ちます。
 待機上限は `SIMULATOR_LOCK_TIMEOUT` で秒単位に指定します。既定は600秒、0なら使用中にすぐ終了します。
@@ -153,7 +154,7 @@ git diff --cached
 
 ファイルの内容を確認してからコミットし、`develop` 宛てのプルリクエストを作成します。変更した要件、検証結果、未確認事項を記載してください。
 先行する変更が入った場合は `git fetch origin` と `git merge origin/develop` で取り込み、双方の変更が残っていることを確認して再検査します。
-最新のPRで `checks` が成功し、指摘を解消したらスカッシュマージします。取り込み後のCIも確認してください。
+最新のPRで `checks` が成功し、指摘を解消したらスカッシュマージします。取り込み後は `develop` の `post-merge` の結果を確認します。
 
 CIのXcodeは[検査設定](../../.github/workflows/checks.yml)の `DEVELOPER_DIR` で指定します。手元と結果が異なるときは、`make doctor` の出力とシミュレータの機種・OSを照合します。
 安定版への取り込みは[リリース手順](release.md)に従います。

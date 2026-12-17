@@ -115,6 +115,8 @@ end
 
 def simulator(args)
   tests = selected_tests
+  required = tests.empty? ? File.read("App/UITests/required.txt").split : tests
+  abort "必須のUIテストを1件以上指定してください。" if required.empty?
   FileUtils.mkdir_p(RESULTS)
   with_simulator do |id|
     result = File.join(RESULTS, "Test-#{Time.now.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(4)}.xcresult")
@@ -127,7 +129,7 @@ def simulator(args)
       save_history(id, started, result)
     end
     exit status unless status.zero?
-    check_results(result, tests)
+    check_results(result, required)
   end
   Verification.check_interrupt
 end
