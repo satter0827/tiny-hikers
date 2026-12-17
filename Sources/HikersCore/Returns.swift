@@ -53,6 +53,10 @@ extension Actor {
                 kind.person || kind.loose, floor == nil, peril == nil
             else { return false }
         }
+        if let popAt {
+            let last = game.tick + Play.popInterval * Play.balloonsPerPerson
+            guard kind == .balloon && (game.tick...last).contains(popAt) else { return false }
+        }
         if let tether {
             guard
                 kind == .balloon

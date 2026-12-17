@@ -84,7 +84,7 @@ extension Simulation {
     func advanceFlight(_ a: inout Actor, balloons n: Int) {
         let old = a.position
         if n >= 2 {
-            a.velocity.y = n == 2 ? 0 : -83
+            a.velocity.y = n == 2 ? 0 : -Play.riseSpeed
             a.velocity.x *= 0.92
         } else {
             a.velocity.y += Self.gravity * Self.dt * (n == 1 ? Play.floatGravity : 1)
@@ -96,7 +96,7 @@ extension Simulation {
             a.position.x = a.position.x.bounded(margin, size.width - margin)
             if (a.position.x - size.width / 2) * a.velocity.x > 0 { a.velocity.x *= -0.64 }
         }
-        let ceiling = n > 0 ? a.kind.height + 10 + Play.balloonTop : a.kind.height
+        let ceiling = n > 0 ? a.kind.height + Play.balloonLift : a.kind.height
         if a.position.y < ceiling && a.velocity.y < 0 {
             a.position.y = old.y
             a.velocity.y = 0
@@ -121,11 +121,11 @@ extension Simulation {
         }
         if let hit {
             invalidateFlight(a.id)
-            if let k = hit.board {
+            if case .board(let k) = hit.support {
                 onBoard(&a, k, hitX: hit.guide.point.x, impact: a.velocity.y)
                 return
             }
-            guard let floor = hit.floor else { return }
+            guard case .path(let floor) = hit.support else { return }
             let foot = Ground(index: floor, point: hit.guide.point)
             let speed = a.velocity
             a.land(foot, continuing: true)
@@ -170,8 +170,8 @@ extension Simulation {
                     }
                 }
             }
-        } else {
-            if exits[a.id] == nil { catchEdge(&a, from: old) }
+        } else if exits[a.id] == nil {
+            catchEdge(&a, from: old)
         }
     }
 

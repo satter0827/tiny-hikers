@@ -193,3 +193,67 @@ func sideThrowCanBeUndone(_ kind: Kind) throws {
         #expect(game.actors.count == 1 && game.population == 1 && game.departed == nil)
     }
 }
+
+@Test func firstContactEndsTheLandingGuideEvenWhenTheBallBounces() throws {
+    let ridge = platform(15, 385, 180)
+    var game = Simulation(paths: [ridge], aspect: 1, seed: 42)
+    game.add(.spring, at: ridge.at(160))
+    game.drop(.ball, at: CGPoint(x: 160, y: 150))
+    let guide = try #require(game.landingGuide)
+    #expect(guide.point == ridge.at(160))
+    for _ in 0..<20 { game.step(); if game.actors[1].velocity.y < 0 { break } }
+    #expect(game.actors[1].velocity.y < 0 && game.landingGuide == nil)
+    game.drop(.rice, at: CGPoint(x: 390, y: 100))
+    #expect(game.landingGuide == nil)
+}
+
+@Test func loadedDeckAndTiltedBoardShowTheirActualContours() throws {
+    var game = Simulation(paths: [platform(20, 125, 180), platform(280, 375, 180)], aspect: 1, seed: 3)
+    let span = try #require(game.bridge(near: nil, in: screen))
+    game.addBridge(span)
+    game.add(.tent, at: span.at(200))
+    for _ in 0..<15 { game.step() }
+    let loaded = try #require(game.actors.first?.span)
+    #expect(loaded.at(200).y > span.at(200).y)
+    let point = CGPoint(x: 200, y: 100)
+    #expect(game.guide(for: .red, at: point)?.path == loaded)
+    game.add(.seesaw, at: loaded.at(200))
+    game.actors[2].angle = 0.2
+    let guide = try #require(game.guide(for: .ball, at: point.offset(20, 0)))
+    #expect(guide.point == game.actors[2].seat(20))
+    #expect(guide.path.at(guide.point.x).distance(to: guide.point) < 0.01)
+}
+
+@Test func aHeldBalloonCannotPopAndTheTimerSurvivesALoad() throws {
+    var game = Simulation(paths: [platform(25, 375, 310)], aspect: 1, seed: 6)
+    game.drop(.balloon, at: CGPoint(x: 140, y: Play.balloonTop))
+    game.step()
+    let balloon = try #require(game.actors.first)
+    #expect(balloon.popAt != nil)
+    var copy = try JSONDecoder().decode(Simulation.self, from: JSONEncoder().encode(game))
+    game.grab(balloon.id)
+    game.drag(to: CGPoint(x: 140, y: 90))
+    for _ in 0...Play.popInterval { game.step(); copy.step() }
+    #expect(game.actors.count == 1 && game.bursts.isEmpty)
+    #expect(copy.actors.isEmpty && copy.bursts.count == 1)
+    game.release()
+    game.actors[0].popAt = Int.min
+    #expect(!game.isRestorable)
+}
+
+@MainActor @Test func aSideFlickUsesTheSameUndoAsTheBin() throws {
+    let studio = Studio()
+    studio.choose(.dogs)
+    let field = Field.photo(
+        in: CGSize(width: 400, height: 866), size: studio.game.size, camera: Camera(), bin: .null)
+    let bridge = try #require(studio.game.actors.first { $0.kind == .bridge })
+    studio.grab(bridge.id)
+    studio.drag(to: CGPoint(x: 395, y: 100), viewport: field.screen)
+    studio.finishDrag(
+        bridge.id, overDock: false, velocity: CGPoint(x: 300, y: 0), viewport: field.screen,
+        screenScale: field.scale)
+    #expect(studio.deleted?.id == bridge.id)
+    studio.undo()
+    #expect(studio.game.actors.last?.span == bridge.span)
+    #expect(studio.game.isRestorable)
+}

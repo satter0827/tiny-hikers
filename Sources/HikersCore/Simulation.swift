@@ -430,7 +430,8 @@ public struct Simulation: Codable, Sendable {
         for i in actors.indices {
             if actors[i].target == id { actors[i].target = nil; actors[i].wait = 0 }
             if actors[i].doorway == id { actors[i].doorway = nil; actors[i].wait = 0.4 }
-            if actors[i].passer == id { actors[i].passer = nil }
+            if actors[i].passer == id { actors[i].passer = nil; actors[i].receiver = nil }
+            if actors[i].receiver == id { actors[i].receiver = nil }
             if (actors[i].carriedBy == id && (!keepingSnack || actors[i].kind != .rice))
                 || actors[i].support == id
                 || actors[i].tether == id
@@ -470,6 +471,7 @@ public struct Simulation: Codable, Sendable {
     public mutating func tap(_ id: Int) {
         guard let i = actors.firstIndex(where: { $0.id == id }) else { return }
         guard actors[i].visible else { return }
+        invalidateFlight(id)
         cue(actors[i].kind == .balloon ? .pop : .grab, actors[i])
         if actors[i].kind == .balloon { pop(id); return }
         actors[i].doorway = nil

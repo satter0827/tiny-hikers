@@ -23,13 +23,11 @@ extension Simulation {
             && !actors.contains { $0.carriedBy == a.id }
     }
 
-    private func playmate(for person: Actor, range: Double, sameFloor: Bool = false) -> Int? {
+    private func nearbyPlaymate(for person: Actor) -> Int? {
         actors.indices.filter { i in
             let a = actors[i]
-            return a.id != person.id && a.kind.person && a.settled && !a.keen && !a.responding
-                && (!sameFloor || person.floor == a.floor)
-                && a.position.distance(to: person.position) <= range
-                && !actors.contains { $0.carriedBy == a.id }
+            return a.id != person.id && a.floor == person.floor && canReceive(a)
+                && a.position.distance(to: person.position) <= Possession.reach
         }.min {
             actors[$0].position.distance(to: person.position)
                 < actors[$1].position.distance(to: person.position)
@@ -50,7 +48,7 @@ extension Simulation {
         let friend =
             ball
             ? trajectory(from: a, ball: actors[i])?.recipient
-            : playmate(for: a, range: Possession.reach, sameFloor: true)
+            : nearbyPlaymate(for: a)
         if let j = friend, let f = a.floor {
             let other = actors[j]
             a.facing = other.position.x < a.position.x ? -1 : 1
@@ -185,7 +183,7 @@ extension Simulation {
                     var a = owner; eat(i, owner: &a); actors[j] = a
                 }
             } else if item.transfers < 1,
-                let k = playmate(for: owner, range: Possession.reach, sameFloor: true)
+                let k = nearbyPlaymate(for: owner)
             {
                 let gap = owner.position.distance(to: actors[k].position)
                 if item.contactDelay <= 0 && gap <= Possession.hand && actors[k].cooldown <= 0 {

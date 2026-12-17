@@ -472,8 +472,8 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: [])
     let middle = CGPoint(x: 200, y: 115)
     #expect(studio.game.shadow(below: middle) != nil)
-    #expect(Kind.ball.showsLandingShadow && Kind.red.showsLandingShadow)
-    for kind in [Kind.rope, .bridge, .balloon] { #expect(!kind.showsLandingShadow) }
+    #expect(Kind.ball.showsLandingGuide && Kind.red.showsLandingGuide)
+    for kind in [Kind.rope, .bridge, .balloon] { #expect(!kind.showsLandingGuide) }
     #expect(studio.game.ropeAnchor(near: middle) == nil)
     studio.place(.rope, at: middle)
     #expect(studio.ropeHint != nil)

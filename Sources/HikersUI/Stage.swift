@@ -4,7 +4,7 @@ import SwiftUI
 
 extension Kind {
     // Ropes and bridges have their own guides. A balloon never lands.
-    var showsLandingShadow: Bool { self != .bridge && self != .rope && self != .balloon }
+    var showsLandingGuide: Bool { self != .bridge && self != .rope && self != .balloon }
 }
 
 struct Field {
@@ -164,8 +164,10 @@ struct Stage: View {
                             cg.stamp(item, at: greeting.point, size: greeting.itemSize, alpha: greeting.alpha)
                         }
                     }
-                    if !studio.reviewing { drawGuide(&context) }
-                    if !studio.reviewing { drawContact(&context) }
+                    if !studio.reviewing {
+                        drawGuide(&context)
+                        drawContact(&context)
+                    }
                     if let a = frame.actors.first(where: { $0.id == studio.game.grabbed }) {
                         if !a.kind.person {
                             let p = a.center
@@ -297,7 +299,7 @@ struct Stage: View {
                 mark(point, &context)
                 trace([point, p], &context, .yellow)
             }
-            guard kind.showsLandingShadow else { return }
+            guard kind.showsLandingGuide else { return }
             guide = game.guide(for: kind, at: p)
         } else {
             guide = game.landingGuide

@@ -19,7 +19,7 @@ extension Simulation {
     }
 
     mutating func aim(at id: Int) {
-        aiming = (id, tick + Simulation.frequency * 2 / 5)
+        aiming = (id, tick + Play.guideTicks)
     }
 
     package func guide(for kind: Kind, at p: CGPoint) -> LandingGuide? {
@@ -37,7 +37,8 @@ extension Simulation {
             !actors.contains(where: { $0.tether == a.id })
         else { return nil }
         let ground = floors
-        for _ in 0..<(Simulation.frequency * 4) {
+        // Bound the prediction even for tall photos.
+        for _ in 0..<Play.predictionTicks {
             let old = a.position
             advanceFlight(&a, balloons: 0)
             if let hit = surface(a, from: old, on: ground) { return hit.guide }
@@ -48,8 +49,8 @@ extension Simulation {
 
     struct Surface {
         let guide: LandingGuide
-        let floor: Int?
-        let board: Int?
+        enum Support { case path(Int), board(Int) }
+        let support: Support
     }
 
     func surface(_ a: Actor, from old: CGPoint, on ground: [Ridge]) -> Surface? {
@@ -57,10 +58,10 @@ extension Simulation {
         if let (k, p) = boardHit(a, from: old), p.y <= (foot?.point.y ?? .infinity) {
             let board = actors[k]
             let line = Ridge([board.seat(-Play.arm), board.seat(Play.arm)])!
-            return Surface(guide: LandingGuide(point: p, path: line), floor: nil, board: k)
+            return Surface(guide: LandingGuide(point: p, path: line), support: .board(k))
         }
         guard let foot, a.kind != .rope || canHangRope(at: foot.point) else { return nil }
         return Surface(
-            guide: LandingGuide(point: foot.point, path: ground[foot.index]), floor: foot.index, board: nil)
+            guide: LandingGuide(point: foot.point, path: ground[foot.index]), support: .path(foot.index))
     }
 }

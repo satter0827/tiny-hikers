@@ -14,12 +14,17 @@ public enum Play {
     static let springDrift = 25.0
     static let bigBounceChance = 0.10
     static let bigBounceHeight = 1.20
+    static let predictionTicks = Simulation.frequency * 4
+    static let guideTicks = Int((Double(Simulation.frequency) * 0.4).rounded())
     static let exitHorizon = 0.20
     static let exitSpeed = 165.0
     static let floatGravity = 0.58
     static let balloonSpacing = 34.0
     static let balloonMargin = 20.0
     static let balloonTop = Kind.balloon.height + 4
+    static let stringLength = 10.0
+    static let balloonLift = balloonTop + stringLength
+    static let riseSpeed = 83.0
     package static let popInterval = Int((Double(Simulation.frequency) * 0.18).rounded())
     static let windup = 0.26
     static let shock = 320.0

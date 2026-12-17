@@ -330,7 +330,9 @@ import XCTest
         let bridge = app.buttons["add-bridge"]
         bridge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
             forDuration: 0.15, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.76)))
-        XCTAssertEqual(stage.value as? String, "こびと4人、遊び道具4個")
+        let bridged = app.otherElements.matching(identifier: "stage")
+            .matching(NSPredicate(format: "value == %@", "こびと4人、遊び道具4個")).firstMatch
+        XCTAssertTrue(bridged.waitForExistence(timeout: 8))
         tap("tools", in: app)
         tap("capture", in: app)
         XCTAssertTrue(app.buttons["photo"].waitForExistence(timeout: 5))
