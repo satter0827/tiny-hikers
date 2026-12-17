@@ -96,7 +96,8 @@ private let trail = Ridge([CGPoint(x: 12, y: 310), CGPoint(x: 388, y: 310)])!
     #expect(restored.image == nil && restored.game.population == team.count)
     restored.importPhoto(second, original: nil, paths: [], asset: "B")
     #expect(restored.game.actors.first?.kind == .spring && restored.game.population == 4)
-    #expect(try store.libraryState()?.asset == "B")
+    guard case .library(let saved) = store.restore() else { Issue.record("Missing library state"); return }
+    #expect(saved.asset == "B")
     try restored.reset()
     #expect(try store.layout(for: "library/A", image: first) == nil)
 }

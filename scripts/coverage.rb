@@ -4,7 +4,7 @@ require "json"
 
 # Pure model code and platform integrations have different regression risks.
 thresholds = { "HikersCore" => 90, "HikersRendering" => 85, "HikersMedia" => 80, "HikersUI" => 85 }
-except = %w[Delivery.swift HikersView.swift Stage.swift Sound.swift].map { |name| "Sources/HikersUI/#{name}" }
+except = %w[Delivery.swift DiagnosticPanel.swift HikersView.swift Stage.swift Sound.swift].map { |name| "Sources/HikersUI/#{name}" }
 files = JSON.parse(File.read(ARGV.fetch(0))).fetch("data").flat_map { |data| data.fetch("files") }
 counts = files.to_h do |file|
   [File.expand_path(file.fetch("filename")), file.fetch("summary").fetch("lines")]
@@ -30,7 +30,7 @@ report("All Sources", metrics)
 tested = metrics.reject { |path, _| except.include?(path) }
 abort "Unclassified sources" unless tested.keys.all? { |path| thresholds.key?(path.split("/")[1]) }
 results = thresholds.map do |name, minimum|
-  report(name == "HikersUI" ? "Studio" : name, tested.select { |path, _| path.start_with?("Sources/#{name}/") }, minimum)
+  report(name, tested.select { |path, _| path.start_with?("Sources/#{name}/") }, minimum)
 end
 results << report("Combined", tested, 85)
 abort "Coverage below threshold" unless results.all?

@@ -121,12 +121,12 @@
 "controls.hide" = "Hide controls";
 "report.title" = "Report a problem";
 "report.details" = "To help troubleshoot issues, this device keeps records of this and the previous session for up to 7 days.";
-"report.privacy" = "These records include the app and OS versions, device type, times, actions and results. Photos and file names are excluded.";
+"report.privacy" = "Reports include the app version and the order, timing and results of recent actions. They exclude photos, file names and location.";
 "report.share" = "Share record";
 "report.delete" = "Delete record";
 "report.confirm" = "Delete the records so far?";
 "report.deleted" = "Record deleted.";
 "report.error" = "Couldn’t delete the record. Try again.";
 "action.jump" = "Make %@ jump";
-"report.loading" = "Preparing diagnostics…";
+"error.restore" = "The playground is unavailable. Unlock your device and try again.";
 "report.clear" = "Delete";

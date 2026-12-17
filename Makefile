@@ -31,7 +31,8 @@ mac:
 	sh scripts/build-mac.sh
 
 .PHONY: preview-check
-preview-check: mac
+preview-check:
+	CONFIGURATION=debug sh scripts/build-mac.sh
 	ruby scripts/preview.rb
 
 run: mac
