@@ -492,7 +492,9 @@ public struct HikersView: View {
 
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let menuHeight: Double = studio.onFrame ? (canReset ? 296 : 248) : 438
+        let menuHeight: Double =
+            (studio.onFrame ? (canReset ? 296 : 248) : 438)
+            + (Publication.current?.link(\.privacyURL) == nil ? 0 : 48)
         let height = menuHeight + (clock.unavailable ? 120 : 56)
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
@@ -562,6 +564,12 @@ public struct HikersView: View {
                     if localSky && clock.unavailable {
                         Text(playText("sky.fallback")).font(.footnote)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let policy = Publication.current?.link(\.privacyURL) {
+                        Link(destination: policy) {
+                            Label(playText("help.privacy"), systemImage: "hand.raised")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
                     }
                     if canReset {
                         option(

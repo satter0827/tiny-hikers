@@ -5,9 +5,9 @@ require "json"
 require "open3"
 require "time"
 require "tmpdir"
+require_relative "artifacts"
 
 BUNDLE = "com.satter0827.TinyHikers"
-OUTPUT = "local/diagnostics"
 File.umask(0o077)
 
 def capture(*args)
@@ -52,22 +52,19 @@ def timeline(entries)
   end
 end
 
-def test_summary
+def test_summary(run)
   report = {}
-  log = "build/unit.log"
+  log = "#{run}/unit.log"
   if File.file?(log)
     report[:mac] = File.readlines(log, chomp: true).grep(/✘|error:|failed|[Ss]eed[=:]|Test run with/).map do |line|
       line.gsub(Dir.pwd + "/", "").gsub(Dir.home, "~")
     end
   end
-  # xcresulttool changes the bundle directory timestamp when reading it.
-  manifest = Dir["build/ios/Logs/Test/*.xcresult/Info.plist"].max_by { |item| File.mtime(item) }
-  if manifest
-    result = File.dirname(manifest)
+  result = "#{run}/ui.xcresult"
+  if File.file?("#{result}/Info.plist")
     raw = capture("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result)
     summary = JSON.parse(raw)
     report[:simulator] = { bundle: result, result: summary["result"], failures: summary["testFailures"] }
-    # The common link can already refer to a concurrent test on another simulator.
     trace = result.sub(/\.xcresult\z/, ".jsonl")
     start = summary["startTime"]
     finish = summary["finishTime"]
@@ -92,7 +89,7 @@ def parse_event(line)
   raw = JSON.parse(line)
   return unless raw.is_a?(Hash) && raw["details"].is_a?(Hash)
   entry = raw.slice(*FIELDS)
-  return unless entry["time"].is_a?(Numeric) && entry["time"].finite?
+  return unless entry["time"].is_a?(Numeric) && entry["time"].finite? && entry["time"].between?(0, 253_402_300_799_999)
   return unless %w[session operation].all? { |key| UUID.match?(entry[key].to_s) }
   return unless %w[version build os].all? { |key| /\A[0-9.]{1,32}\z/.match?(entry[key].to_s) }
   return unless %w[sequence elapsedMs].all? { |key| entry[key].is_a?(Integer) }
@@ -122,20 +119,22 @@ end
 
 def diagnose(source)
   abort "取得元を指定してください。" unless %w[mac simulator device test].include?(source)
-  FileUtils.mkdir_p(OUTPUT)
-  target = "#{OUTPUT}/#{source}"
+  run = source == "test" ? Artifacts.test_run : Artifacts.create
+  abort "検査記録がありません。" unless File.directory?(run)
+  target = "#{run}/diagnostics/#{source}"
+  FileUtils.mkdir_p(File.dirname(target))
   # A failed fetch must not leave a previous snapshot under the current report name.
   %w[json txt].each do |ext|
     path = "#{target}.#{ext}"
     File.rename(path, "#{target}.previous.#{ext}") if File.file?(path)
   end
   if source == "test"
-    data = test_summary
+    data = test_summary(run)
     summary = JSON.pretty_generate(data.reject { |key, _| key == :events })
     summary += "\n" + timeline(data.fetch(:events, [])).join("\n")
   else
     cutoff = (Time.now.to_f - 7 * 86_400) * 1000
-    data = parse_lines(history(source)).select { |entry| entry["time"] >= cutoff }
+    data = parse_lines(history(source)).select { |entry| entry["time"].between?(cutoff, Time.now.to_f * 1000) }
     abort "直近7日間の診断履歴がありません。" if data.empty?
     summary = timeline(data).join("\n")
   end

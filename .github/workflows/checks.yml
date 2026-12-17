@@ -25,10 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Verify candidate numbering
+        if: github.base_ref == 'develop'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: ruby scripts/version.rb check "$BASE_SHA"
       - run: make doctor check
 
   iphone:
-    needs: mac
     runs-on: macos-26-intel
     timeout-minutes: 65
     steps:
