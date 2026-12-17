@@ -2,8 +2,10 @@
 set -eu
 
 configuration=${CONFIGURATION:-release}
-swift build -c "$configuration" --product TinyHikersPreview
-bin=$(swift build -c "$configuration" --show-bin-path)
+# Native SwiftPM hard-codes the build directory into its resource accessors.
+set -- --build-system swiftbuild -c "$configuration"
+swift build "$@" --product TinyHikersPreview
+bin=$(swift build "$@" --show-bin-path)
 products=".build/products/$configuration"
 app="$products/フォトコトコ.app"
 mkdir -p "$app/Contents/MacOS"

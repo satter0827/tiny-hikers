@@ -2,7 +2,8 @@
 
 ## 前提条件
 
-文書検査にはGitとRubyを使います。Mac版にはmacOS 15以降とSwift 6、`swift-format` を含むCommand Line ToolsまたはXcodeが必要です。
+文書検査にはGitとRubyを使います。Mac版のビルドにはmacOS 15以降とSwift 6.3以降、`swift-format` を含むCommand Line ToolsまたはXcodeが必要です。
+Mac版は [Swift Build](https://docs.swift.org/main/documentation/packagemanagerdocs/swiftbuildpreview/) で構築し、写真や翻訳をアプリ内のリソースから読み込みます。Release版では開発環境のパスが実行ファイルに残っていないことも検査します。
 iPhone版にはXcodeとiOS 18以降のSDK、UIテストにはiPhoneシミュレータを用意してください。
 
 ## 操作手順
