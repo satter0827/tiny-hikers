@@ -250,7 +250,10 @@ struct Draft {
     @discardableResult func advance(now: Double) -> Bool {
         defer { time = now; suspendedBy = nil }
         guard let time else { return false }
-        guard !frozen || playing else { return false }
+        guard !frozen || playing else {
+            if game.ripple != nil { game.advanceRipple(by: max(0, now - time)) }
+            return false
+        }
         if now - time > 0.25 {
             let details = Evidence(tick: game.tick, delayMs: Int((now - time) * 1000))
             if let suspendedBy {
