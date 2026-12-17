@@ -1,23 +1,38 @@
 import AVFoundation
 import HikersMedia
+import HikersCore
 
 @MainActor final class Sound {
-    private var player: AVAudioPlayer?
+    private let engine = AVAudioEngine()
+    private var players: [AVAudioPlayerNode] = []
+    private var cursor = 0
 
-    func play() {
-        if player == nil {
-            do {
-                let directory = try ExportFiles.current.createDirectory()
-                defer { try? FileManager.default.removeItem(at: directory) }
-                let url = directory.appendingPathComponent("step.caf")
-                let pcm = Effects.buffer([true, false])
-                try AVAudioFile(forWriting: url, settings: pcm.format.settings).write(from: pcm)
-                player = try AVAudioPlayer(data: Data(contentsOf: url))
-            } catch { return }
-        }
-        player?.currentTime = 0
-        player?.play()
+    func play(_ events: [SoundEvent]) {
+        guard !events.isEmpty else { return }
+        let pcm = Effects.playback(events)
+        do {
+            if players.isEmpty {
+                #if os(iOS)
+                    try AVAudioSession.sharedInstance().setCategory(.ambient)
+                #endif
+                for _ in 0..<SoundEvent.voices {
+                    let node = AVAudioPlayerNode()
+                    engine.attach(node)
+                    engine.connect(node, to: engine.mainMixerNode, format: pcm.format)
+                    players.append(node)
+                }
+            }
+            if !engine.isRunning { try engine.start() }
+            let player = players[cursor]
+            cursor = (cursor + 1) % players.count
+            player.stop()
+            player.scheduleBuffer(pcm)
+            player.play()
+        } catch { stop() }
     }
 
-    func stop() { player?.stop() }
+    func stop() {
+        for player in players { player.stop() }
+        engine.stop()
+    }
 }

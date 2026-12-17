@@ -85,7 +85,7 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
             g.step()
             #expect(g.actors[1].carriedBy == g.actors[0].id)
         case .tent: #expect(g.actors[0].action == .sleep)
-        case .ball: #expect(g.actors[1].velocity.y < 0)
+        case .ball: #expect(g.actors[1].carriedBy == g.actors[0].id)
         case .spring: #expect(g.actors[0].velocity.y < -400)
         case .rope, .seesaw: #expect(g.actors[0].support == id)
         case .balloon: #expect(g.actors[1].tether == g.actors[0].id)
@@ -191,12 +191,12 @@ func autonomousWorldStaysLive(sample: Backdrop) throws {
 }
 
 @Test func walkersKeepTheirDestinationAcrossGaps() {
-    let paths = [30.0, 155, 280].map { x in
+    let paths = [30.0, 135, 240].map { x in
         Ridge([CGPoint(x: x, y: 220), CGPoint(x: x + 85, y: 220)])!
     }
     var g = Simulation(paths: paths, aspect: 1, seed: 17)
     g.add(.red, at: paths[0].at(115))
-    g.add(.tent, at: paths[2].at(340))
+    g.add(.tent, at: paths[2].at(280))
     g.step()
     #expect(g.actors[0].target == g.actors[1].id)
     var arrived = false

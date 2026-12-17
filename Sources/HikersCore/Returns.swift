@@ -180,6 +180,11 @@ extension Simulation {
                 beginReturn(&a, style: .climb, end: trip.end, start: a.position, frames: 42)
                 return
             }
+            if trip.style == .rescue, let helper = actors.first(where: { $0.id == trip.host }),
+                let index = helper.floor
+            {
+                trip.end = Ground(index: index, point: helper.position)
+            }
             trip.elapsed += 1
             let t = min(1, trip.progress)
             let u = trip.style == .tent ? t * t : t

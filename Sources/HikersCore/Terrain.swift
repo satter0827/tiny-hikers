@@ -147,6 +147,12 @@ public enum Terrain {
     public static func size(aspect: Double, shortSide: Double = baseSide) -> CGSize {
         CGSize(width: max(shortSide, shortSide * aspect), height: max(shortSide, shortSide / aspect))
     }
+    public static func lowerEdge(aspect: Double) -> Ridge {
+        let canvas = size(aspect: aspect)
+        let y = canvas.height - 1
+        return Ridge([CGPoint(x: 26, y: y), CGPoint(x: canvas.width - 26, y: y)])!
+    }
+
     public static func confined(_ p: CGPoint, in size: CGSize, clearanceBelow: Double = 0) -> CGPoint {
         CGPoint(
             x: p.x.bounded(26, size.width - 26), y: p.y.bounded(headroom, size.height - 10 - clearanceBelow))

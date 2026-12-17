@@ -2,14 +2,14 @@
 
 ## 目的
 
-ペットやおやつの写真を、小さな隊員たちが暮らす遊び場にする。指先でちょっかいを出して、思いがけない瞬間を家族や友人に見せられるようにする。
+こびとと遊ぶうちに、写真のどこで何が起きたかを自然に覚えている体験を目指す。指先でちょっかいを出して、思いがけない瞬間を家族や友人に見せられるようにする。
 
 ## 対象範囲
 
 日本語のアプリ名は「フォトコトコ - 写真を歩くこびと」、サブタイトルは「つまんで遊ぶドット絵の箱庭ゲーム」とする。
 端末での表示名は日本語で「フォトコトコ」、英語・繁体字中国語・韓国語で「Photokotoko」とし、赤い帽子のこびとが写真から踏み出すアイコンを使う。
 
-iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人、道具0〜24個を扱う。
+iOS 18以降のiPhoneとmacOS 15以降のMacで、写真を1枚ずつ表示し、共通の隊員0〜12人、写真ごとに道具0〜24個を扱う。
 初回は白い写真の枠で3人と遊べる。見本はメニューの「おためしの遊び場」から選べる。アカウント登録、投稿サービス、外部の画像生成API、定期的なコンテンツ配信は設けない。
 販売方式は買い切りとする。300円は[購入動機の検証](verification.md#購入動機)に用いる仮価格とする。
 
@@ -17,20 +17,20 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真1枚、隊員0〜12人�
 
 | ID | 達成したいこと | 状態 | 設計 | 検証条件 |
 |---|---|---|---|---|
-| FR-001 | 写真を選ぶ前から遊べて、自分の写真に隊員を移せる | [実装済み](../engineering-log/2026-12-16-playable-frame.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
-| FR-002 | 被写体の輪郭や段差を足場にし、見つからないときはすぐ描き足せる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
+| FR-001 | 写真全体を開き、許可した写真を新しい順にめくれる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [写真の選択](experience.md#写真の選択) | [選択と取消](verification.md#選択と取消) |
+| FR-002 | 輪郭や段差を歩き、道が見つからないときは写真の下辺を歩く | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [被写体の抽出](architecture.md#被写体の抽出) | [被写体の選択](verification.md#被写体の選択) |
 | FR-003 | 足場を描き足したり、1本ずつ消したりできる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [経路の生成](architecture.md#経路の生成) | [経路の生成と修正](verification.md#経路の生成と修正) |
-| FR-004 | 同じ色の隊員を見分け、好みや触れ方で変わる行動を楽しめる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
-| FR-005 | リプレイで直前の最大8秒を見返し、全体を動画、好きなコマを写真として保存・共有できる | [実装済み](../engineering-log/2026-12-16-touch.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
-| FR-006 | 隊員を呼び、つまんで揺らし、隊員や道具を出し入れできる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
-| FR-007 | 再起動後に前回の写真と配置から再開できる | [実装済み](../engineering-log/2026-12-17-touch-review.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
-| FR-008 | 投げたり足場を外したりして隊員を落とし、救助や帰還を楽しめる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
-| FR-009 | 道具を組み替えて、高低差を生かしたコースを作れる | [実装済み](../engineering-log/2026-12-16-athletics-review.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
+| FR-004 | 同じ色の隊員を見分けられ、好みや触れ方、仲間との距離で遊び方が変わる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [隊員の行動](experience.md#隊員の行動) | [隊員の行動](verification.md#隊員の行動) |
+| FR-005 | 直前の最大8秒を効果音とともに見返し、動画や写真を保存・共有できる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [出力](architecture.md#出力) | [保存と共有](verification.md#保存と共有) |
+| FR-006 | 写真を動かさずに、呼ぶ、つまんで揺らす、投げる、道具を置く操作ができる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [遊び場の操作](experience.md#遊び場の操作) | [遊び場の操作](verification.md#遊び場の操作) |
+| FR-007 | 同じ仲間と写真を巡り、道と道具を写真ごとに残して再開できる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [再開](architecture.md#再開) | [再開と初期化](verification.md#再開と初期化) |
+| FR-008 | 左右へ投げて片付け、下に落ちた隊員の救助と帰還を楽しめる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [落下と帰還](experience.md#落下と帰還) | [落下と帰還](verification.md#落下と帰還) |
+| FR-009 | 写真の形と仲間の位置を生かして、道具で遊んだりテントを行き来したりできる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [仕掛けの連鎖](experience.md#仕掛けの連鎖) | [仕掛けの連鎖](verification.md#仕掛けの連鎖) |
 | FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |
 | NFR-001 | 写真の解析と合成を端末内で完結させる | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-003 | 写真や個人情報を含めずに操作から不具合まで追跡し、本人の意思で履歴を共有できる | [実装済み](../engineering-log/2026-12-16-diagnostics.md) | [診断履歴](architecture.md#診断履歴) | [原因の追跡](verification.md#原因の追跡) |
-| NFR-004 | 日本語・英語・繁体字中国語・韓国語で画面、読み上げ、遊び方が一致する | [実装済み](../engineering-log/2026-12-16-language.md) | [言語と表示](architecture.md#言語と表示) | [言語と表示](verification.md#言語と表示) |
+| NFR-004 | 4言語で画面、読み上げ、遊び方をそろえ、内部記録は任意の共有に限る | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [言語と表示](architecture.md#言語と表示) | [言語と表示](verification.md#言語と表示) |
 
 ## 検証方法
 

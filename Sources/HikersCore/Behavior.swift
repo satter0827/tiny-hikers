@@ -1,6 +1,12 @@
 import CoreGraphics
 import Foundation
 
+enum Camp {
+    static let radius = 175.0
+    static let step = 65.0
+    static let entry = 0.56
+}
+
 extension Simulation {
     static let arrivalDistance = 5.0
 
@@ -30,7 +36,9 @@ extension Simulation {
         let path = ground[floor]
         let dice = random()
         let available = actors.filter {
-            guard $0.id != a.lastTarget, let site = $0.playSite(on: ground) else { return false }
+            guard $0.id != a.lastTarget, interested(a, in: $0), let site = $0.playSite(on: ground) else {
+                return false
+            }
             return ground.canWalk(from: floor, to: site.index)
         }
         if a.kind == .yellow, dice < 0.55,
@@ -58,7 +66,14 @@ extension Simulation {
             a.goal = path.at(other.position.x + 37)
         } else {
             a.lastTarget = nil
-            a.goal = path.at(path.left + random() * path.width)
+            if let camp = actors.first(where: {
+                $0.kind == .tent && $0.settled && $0.floor == floor
+                    && $0.position.distance(to: a.position) < Camp.radius
+            }), dice < 0.9 {
+                a.goal = path.at(camp.position.x + (random() * 2 - 1) * Camp.step)
+            } else {
+                a.goal = path.at(path.left + random() * path.width)
+            }
         }
     }
 
@@ -192,7 +207,7 @@ extension Simulation {
             }
         }
         a.position = candidate; a.action = .walk
-        if (tick + a.id * 4) % 22 == 0 { impact = true }
+        if (tick + a.id * 4) % 22 == 0 { emit(f >= paths.count ? .wood : .step, a) }
     }
 
     private func cross(_ a: inout Actor, _ leg: (start: CGPoint, end: CGPoint, index: Int), _ ground: [Ridge])
@@ -219,39 +234,55 @@ extension Simulation {
         }
     }
 
+    mutating func leaveTent(_ a: inout Actor) {
+        defer { a.doorway = nil }
+        guard let door = a.doorway,
+            actors.contains(where: {
+                $0.id == door && $0.settled && $0.floor == a.floor
+                    && $0.position.distance(to: a.position) < Play.arm
+            })
+        else { return }
+        let exits = actors.indices.filter {
+            actors[$0].kind == .tent && actors[$0].settled && actors[$0].id != door
+        }
+        guard let index = pick(exits, weight: { _ in 1 }), let floor = actors[index].floor else { return }
+        let tent = actors[index]
+        a.land(Ground(index: floor, point: tent.position))
+        a.lastTarget = tent.id; a.wait = 0.62; a.action = .wave; a.effect = 0.42
+        a.goal = floors[floor].at(tent.position.x + a.facing * Camp.step)
+        actors[index].effect = 0.42
+    }
+
     private mutating func use(_ a: inout Actor, _ i: Int) {
         a.effect = 0.45
         switch actors[i].kind {
-        case .ball:
-            actors[i].launch(CGPoint(x: a.facing * (130 + random() * 130), y: -290))
-            a.action = .wave; impact = true
+        case .ball, .rice:
+            claim(i, by: &a)
         case .spring: bounce(&a, i)
         case .seesaw:
-            let x = actors[i].position.x + a.facing * Play.arm * 0.75
+            let rider = actors.first { $0.support == actors[i].id && $0.kind.person }
+            let side = rider.map { $0.length > 0 ? -1.0 : 1.0 } ?? a.facing
+            let x = actors[i].position.x + side * Play.arm * 0.75
             onBoard(&a, i, hitX: x, impact: 0)
+            a.peeking = rider != nil
         case .rope:
             if actors[i].length > 65 {
                 a.launch(.zero)
+                emit(.rope, a)
                 a.support = actors[i].id; a.rideTime = -0.8
                 actors[i].turn = a.facing * 2.4
             }
-        case .rice:
-            actors[i].floor = nil
-            actors[i].angle = 0
-            actors[i].carriedBy = a.id
-            Trace.current?.record(.pickedUp, Evidence(tick: tick, actor: actors[i].id, related: a.id))
-            if let friend = actors.first(where: {
-                $0.kind.person && $0.id != a.id && $0.floor == a.floor
-                    && $0.position.distance(to: a.position) < 95
-            }) {
-                a.facing = friend.position.x < a.position.x ? -1 : 1
-            }
-            a.action = .snack; a.wait = 1.5
         case .tent:
             if actors.contains(where: { $0.action == .sleep && $0.position.distance(to: a.position) < 25 }) {
                 a.goal = floors[a.floor!].at(a.position.x - a.facing * 47); a.action = .wave
             } else {
-                a.action = .sleep; a.wait = 2 + random() * 2
+                a.action = .sleep
+                if actors.contains(where: { $0.kind == .tent && $0.settled && $0.id != actors[i].id }) {
+                    a.doorway = actors[i].id; a.wait = Camp.entry
+                    actors[i].effect = Camp.entry
+                } else {
+                    a.wait = 2 + random() * 2
+                }
             }
         default: a.action = .wave; a.wait = 1.3
         }

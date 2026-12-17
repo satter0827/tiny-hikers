@@ -19,7 +19,7 @@ public struct HikersView: View {
     @AppStorage("localSky") private var localSky = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ViewState private var panelHeight: CGFloat = 0
+    @ViewState private var collapsed = false
     @ViewState private var options = false
     @ViewState private var ticker = Timer.publish(
         every: 1.0 / Double(Simulation.frequency), on: .main, in: .common
@@ -44,10 +44,14 @@ public struct HikersView: View {
     @ViewState private var selection: PhotosPickerItem?
     @ViewState private var files = false
     @ViewState private var photos = false
+    @ViewState private var library = PhotoLibrary()
+    @ViewState private var revision = 0
+    @ViewState private var nearby: [Int: String] = [:]
     @ViewState private var photoSources = false
     @ViewState private var reset = false
     @ViewState private var task: Task<Void, Never>?
     @ViewState private var loading = false
+    @ViewState private var previewImage: CGImage?
     @ViewState private var exporting = false
     @ViewState private var saving = false
     @ViewState private var choosingShare = false
@@ -107,12 +111,14 @@ public struct HikersView: View {
         .onReceive(ticker) { date in
             if phase == .active { clock.tick(date) }
             guard phase == .active, !busy, !options, !showingDiagnostics, !photos, !files, !reset,
+                !studio.awaitingRecovery,
                 !choosingShare, message == nil
             else {
                 studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
                 return
             }
-            if studio.advance(now: now) && audible { sound.play() }
+            let events = studio.advance(now: now)
+            if audible { sound.play(events) }
             if now - lastCheckpoint >= Self.checkpointInterval && !studio.frozen && studio.game.grabbed == nil
             {
                 checkpoint(.timer)
@@ -122,7 +128,7 @@ public struct HikersView: View {
             if new == .active { clock.activate(local: localSky, zone: zone) }
             if new == .background { clock.stop() }
             studio.interrupt()
-            if new != .active { checkpoint(.phase); sound.stop() }
+            if new != .active { checkpoint(.phase); sound.stop() } else { refreshLibrary() }
             Trace(Self.diagnostics).record(
                 new == .active ? .active : new == .background ? .background : .inactive,
                 .notice, Evidence(tick: studio.game.tick))
@@ -132,11 +138,16 @@ public struct HikersView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: pulse)
         .onChange(of: audible) {
-            if !audible { sound.stop() } else { sound.play() }
+            if !audible { sound.stop() } else { sound.play([SoundEvent(.grab)]) }
         }
         .onChange(of: selection) {
             guard let item = selection else { return }
             selection = nil
+            library.refresh()
+            if let id = item.itemIdentifier, library.contains(id) {
+                openAsset(id)
+                return
+            }
             load {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw MediaError.photo
@@ -144,7 +155,13 @@ public struct HikersView: View {
                 return data
             }
         }
-        .photosPicker(isPresented: $photos, selection: $selection, matching: .images)
+        .photosPicker(isPresented: $photos, selection: $selection, matching: .images, photoLibrary: .shared())
+        .task {
+            refreshLibrary()
+            for await _ in library.changes { refreshLibrary() }
+        }
+        .task(id: revision) { await prefetch() }
+        .onChange(of: studio.world.state.id) { preparePages() }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             switch result {
             case .success(let url): openFile(url)
@@ -174,49 +191,48 @@ public struct HikersView: View {
                 Sharing(item: item, finish: endSharing).onDisappear { item.trace?.record(.shareDismissed) }
             }
         #endif
-        .sheet(isPresented: $showingDiagnostics) { DiagnosticPanel(diagnostics: Self.diagnostics) }
+        .sheet(isPresented: $showingDiagnostics) {
+            DiagnosticPanel(diagnostics: Self.diagnostics)
+                #if os(iOS)
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                #endif
+        }
         .alert(
             message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
         ) {
             Button(playText("close"), role: .cancel) {}
         }
         .alert(
-            playText(studio.replacement == .unreadableSave ? "recovery.replace" : "photo.confirm"),
+            playText("recovery.replace"),
             isPresented: Binding(
-                get: { studio.awaitingReplacement },
-                set: { if !$0 { studio.resolveReplacement(accept: false) } }
+                get: { studio.awaitingRecovery },
+                set: { if !$0 { studio.resolveRecovery(accept: false) } }
             )
         ) {
-            Button(
-                playText(studio.replacement == .unreadableSave ? "recovery.start" : "photo.change"),
-                role: .destructive
-            ) {
-                studio.resolveReplacement(accept: true)
-            }.accessibilityIdentifier("confirm-photo")
-            Button(playText("cancel"), role: .cancel) {
-                studio.resolveReplacement(accept: false)
-            }.accessibilityIdentifier("cancel-photo")
-        } message: {
-            if studio.replacement == .unreadableSave {
-                Text(playText("recovery.details"))
-            } else if !studio.movingPeople {
-                Text(playText("photo.empty"))
-            } else {
-                Text(playText(studio.sampling ? "photo.moveHome" : "photo.move"))
+            Button(playText("recovery.start"), role: .destructive) {
+                if let id = studio.recoveryAsset, !accessible(id) {
+                    studio.resolveRecovery(accept: false)
+                    message = playText("error.open")
+                } else {
+                    studio.resolveRecovery(accept: true)
+                }
             }
+            Button(playText("cancel"), role: .cancel) { studio.resolveRecovery(accept: false) }
+        } message: {
+            Text(playText("recovery.details"))
         }
         .confirmationDialog(
-            playText(studio.onFrame ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
+            playText(studio.recovering ? "recovery.confirm" : "reset.confirm"), isPresented: $reset,
             titleVisibility: .visible
         ) {
-            Button(playText(studio.onFrame ? "recovery.clear" : "reset.clear"), role: .destructive) {
+            Button(playText(studio.recovering ? "recovery.clear" : "reset.clear"), role: .destructive) {
                 do { try studio.reset() } catch {
-                    message = playText(studio.onFrame ? "recovery.error" : "error.reset")
+                    message = playText(studio.recovering ? "recovery.error" : "error.reset")
                 }
             }.accessibilityIdentifier("confirm-reset")
             Button(playText("cancel"), role: .cancel) {}
         } message: {
-            Text(playText(studio.onFrame ? "recovery.details" : "reset.details"))
+            Text(playText(studio.recovering ? "recovery.details" : "reset.details"))
         }
         .onDisappear {
             studio.interrupt(); checkpoint(.exit); cancelTask(); shared = nil; sound.stop()
@@ -242,39 +258,21 @@ public struct HikersView: View {
             (short ? 54 : 74) + (typeSize.isAccessibilitySize ? 46 : typeSize >= .xLarge ? 22 : 0)
         let bottom = area.height - bar - safe
         let inspect = studio.reviewing || studio.draft != nil
-        // Include the lowest platform while aiming from the tray. Preserve manual zoom.
-        let placing = tray != nil || building
-        let inset = inspect || placing || studio.camera.full || !studio.sampling || short
-        let side = inset ? max(insets.leading, insets.trailing) : 0
-        let topEdge = inspect ? insets.top : inset ? max(10, insets.top) + 48 : 0
-        let trayWidth = min(540, area.width - 2 * max(6, side))
-        let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
-        let rows = columns == 4 ? 2.0 : 1.0
-        let trayHeight: Double = tray == nil ? 0 : rows * (short ? 46 : 54) + 1
-        let bottomEdge =
-            inspect ? area.height - safe - panelHeight : inset ? bottom - 26 - trayHeight : area.height
-        let viewport = CGSize(width: max(1, area.width - side * 2), height: max(1, bottomEdge - topEdge))
-        let camera =
-            inspect
-            ? Camera(full: true)
-            : studio.camera.fitted(
-                to: studio.size, in: viewport, path: studio.game.paths.first, placing: placing)
-        let rect = camera.rect(studio.size, in: viewport).offsetBy(dx: side, dy: topEdge)
+        let side = max(insets.leading, insets.trailing)
         let bin = CGRect(x: area.width / 2 - 77, y: bottom + 5, width: 154, height: bar - 10)
-        let visible = CGRect(
-            x: side, y: topEdge, width: viewport.width,
-            height: max(1, min(bottomEdge, bottom - trayHeight) - topEdge))
         let field =
             studio.onFrame
             ? Field.opening(in: area, insets: insets)
-            : Field(rect: rect, size: studio.size, bin: bin, visible: visible, camera: camera)
+            : Field.photo(in: area, size: studio.size, camera: studio.camera, bin: bin)
+        let margin = field.panelWidth(trailing: side, largeText: typeSize.isAccessibilitySize)
+        let trayWidth = min(540, (margin ?? (area.width - 2 * side)) - 28)
+        let columns = tray == 1 ? 3 : trayWidth >= 8 * 52 ? 8 : 4
+        let dockWidth = studio.game.grabbed == nil ? margin : nil
         return ZStack {
-            if !inspect {
-                backdrop(field, area: area, insets: insets)
-            }
+            if studio.onFrame { backdrop(field, area: area, insets: insets) }
             Stage(
                 studio: studio, field: field, day: clock.sky.almanac, building: $building, overBox: $overBox,
-                selectPhoto: selectPhoto
+                selectPhoto: selectPhoto, floating: floating, location: location, turnPage: turnPage
             )
             VStack(spacing: 0) {
                 if !inspect {
@@ -290,13 +288,10 @@ public struct HikersView: View {
                             editor(draft)
                         }
                     }
-                    .padding(.horizontal, side)
+                    .frame(width: margin)
+                    .padding(margin == nil ? .horizontal : .trailing, side)
                     .background(ink)
-                    .onGeometryChange(for: CGFloat.self) {
-                        $0.size.height
-                    } action: {
-                        panelHeight = $0
-                    }
+                    .frame(maxWidth: .infinity, alignment: margin == nil ? .center : .trailing)
                 } else if !studio.onFrame {
                     if building {
                         HStack(spacing: 0) {
@@ -324,9 +319,28 @@ public struct HikersView: View {
                         .background(ink, in: Capsule()).padding(.bottom, 10)
                         .accessibilityIdentifier("undo")
                     }
-                    dock(field, bar: bar, side: side, columns: columns)
+                    if !building && studio.game.grabbed == nil {
+                        HStack {
+                            Spacer()
+                            Button {
+                                dismissTools()
+                                collapsed.toggle()
+                            } label: {
+                                badge(collapsed ? "chevron.up" : "chevron.down")
+                            }
+                            .accessibilityLabel(playText(collapsed ? "controls.show" : "controls.hide"))
+                            .accessibilityIdentifier("toggle-dock")
+                        }.padding(.trailing, max(12, insets.trailing)).opacity(floating == nil ? 1 : 0)
+                    }
+                    if (!collapsed && !building) || studio.game.grabbed != nil {
+                        dock(field, bar: bar, side: dockWidth == nil ? side : 0, columns: columns)
+                            .frame(width: dockWidth)
+                            .padding(.trailing, dockWidth == nil ? 0 : side)
+                            .frame(maxWidth: .infinity, alignment: dockWidth == nil ? .center : .trailing)
+                            .opacity(floating == nil ? 1 : 0)
+                    }
                 }
-            }.padding(.bottom, safe).background(alignment: .bottom) { ink.frame(height: safe) }
+            }.padding(.bottom, safe)
             if studio.ropeHint != nil && !inspect {
                 Text(playText("rope.hint"))
                     .font(.subheadline.bold()).padding(12).background(ink, in: Capsule())
@@ -338,7 +352,7 @@ public struct HikersView: View {
             }
             if options { panel(field, area: area) }
             if let floating {
-                if floating != .balloon && floating != .bridge, field.visible.contains(location),
+                if floating.showsLandingShadow, field.visible.contains(location),
                     let foot = studio.game.shadow(below: field.point(location), for: floating)
                 {
                     Ellipse().fill(.black.opacity(0.45)).overlay(Ellipse().stroke(gold, lineWidth: 2))
@@ -369,7 +383,17 @@ public struct HikersView: View {
             .coordinateSpace(name: "field")
             .disabled(busy)
             .overlay {
-                if loading || exporting || saving {
+                if loading, let previewImage {
+                    ZStack(alignment: .bottom) {
+                        ink
+                        Image(decorative: previewImage, scale: 1).resizable().scaledToFit().frame(
+                            maxHeight: .infinity)
+                        HStack {
+                            ProgressView()
+                            Button(playText("cancel")) { cancelTask() }.frame(minHeight: 44)
+                        }.padding(.horizontal).background(ink, in: Capsule()).padding(.bottom, safe)
+                    }
+                } else if loading || exporting || saving {
                     ZStack {
                         Color.black.opacity(0.32)
                         VStack(spacing: 16) {
@@ -378,7 +402,11 @@ public struct HikersView: View {
                                 loading
                                     ? playText("progress.paths")
                                     : saving ? playText("progress.save") : playText("progress.export"))
-                            if !saving { Button(playText("cancel")) { cancelTask() }.buttonStyle(.bordered) }
+                            if !saving {
+                                Button(playText("cancel")) {
+                                    cancelTask()
+                                }.buttonStyle(.bordered)
+                            }
                         }.padding(24).background(ink, in: RoundedRectangle(cornerRadius: 18))
                     }
                 }
@@ -405,14 +433,25 @@ public struct HikersView: View {
                         .background(ink, in: RoundedRectangle(cornerRadius: 10))
                 }.accessibilityHint(playText("back.hint")).accessibilityIdentifier("back")
             }
-            if studio.paused {
+            if !studio.onFrame {
                 Button {
-                    studio.paused = false
+                    studio.camera = Camera(fill: studio.camera.overview)
                 } label: {
-                    badge("play.fill")
-                }.accessibilityLabel(playText("resume")).accessibilityIdentifier("resume")
+                    badge(
+                        studio.camera.overview
+                            ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                }.accessibilityLabel(playText(studio.camera.overview ? "fill" : "overview"))
+                    .accessibilityIdentifier("fit-fill")
             }
-            Spacer()
+            Spacer(minLength: 0)
+            Button {
+                studio.interrupt()
+                studio.paused.toggle()
+            } label: {
+                badge(studio.paused ? "play.fill" : "pause.fill")
+            }
+            .accessibilityLabel(playText(studio.paused ? "resume" : "pause"))
+            .accessibilityIdentifier(studio.paused ? "resume" : "toggle-pause")
             Button {
                 audible.toggle()
             } label: {
@@ -429,39 +468,33 @@ public struct HikersView: View {
     }
 
     @ViewBuilder private func backdrop(_ field: Field, area: CGSize, insets: EdgeInsets) -> some View {
-        let opening = studio.onFrame
-        let bounds = CGRect(origin: .zero, size: area)
-        if opening || !field.rect.contains(bounds) {
-            let top = max(10, insets.top) + 44
-            let room = CGRect(
-                x: insets.leading, y: top, width: max(0, area.width - insets.leading - insets.trailing),
-                height: max(0, (opening ? area.height - insets.bottom : field.bottom) - top))
-            let controls = tray != nil || building || studio.deleted != nil || studio.game.grabbed != nil
-            let safe = opening ? room : controls ? .zero : room.intersection(field.visible)
-            let layout = SkyLayout(
-                size: area, safe: safe, photo: opening ? field.printRect : field.rect, opening: opening,
-                grounded: clock.sky.almanac.motif.grounded)
-            let animate = opening && !reduceMotion
-            let time = animate ? Landscape.time(at: studio.game.tick) : 0
-            let touch =
-                animate
-                ? studio.game.ripple.map { wave in
-                    Landscape.Touch(
-                        point: CGPoint(
-                            x: field.rect.minX + wave.point.x * field.scale,
-                            y: field.rect.minY + wave.point.y * field.scale), age: wave.age)
-                } : nil
-            SkyBackground(
-                landscape: Landscape(
-                    sky: clock.sky, layout: layout, time: time, touch: touch, quiet: reduceMotion)
-            )
-            .equatable()
-        }
+        let top = max(10, insets.top) + 44
+        let safe = CGRect(
+            x: insets.leading, y: top, width: max(0, area.width - insets.leading - insets.trailing),
+            height: max(0, area.height - insets.bottom - top))
+        let layout = SkyLayout(
+            size: area, safe: safe, photo: field.printRect, opening: true,
+            grounded: clock.sky.almanac.motif.grounded)
+        let animate = !reduceMotion
+        let time = animate ? Landscape.time(at: studio.game.tick) : 0
+        let touch =
+            animate
+            ? studio.game.ripple.map { wave in
+                Landscape.Touch(
+                    point: CGPoint(
+                        x: field.rect.minX + wave.point.x * field.scale,
+                        y: field.rect.minY + wave.point.y * field.scale), age: wave.age)
+            } : nil
+        SkyBackground(
+            landscape: Landscape(
+                sky: clock.sky, layout: layout, time: time, touch: touch, quiet: reduceMotion)
+        )
+        .equatable()
     }
 
     private func panel(_ field: Field, area: CGSize) -> some View {
         let canReset = studio.canReset
-        let menuHeight: Double = studio.onFrame ? (canReset ? 352 : 296) : 616
+        let menuHeight: Double = studio.onFrame ? (canReset ? 296 : 248) : 438
         let height = menuHeight + (clock.unavailable ? 120 : 56)
         return ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture { options = false }
@@ -492,26 +525,13 @@ public struct HikersView: View {
                     }.padding(.bottom, 10)
                     if !studio.onFrame {
                         Divider()
-                        option(
-                            studio.paused ? playText("resume") : playText("pause"),
-                            studio.paused ? "play" : "pause"
-                        ) {
-                            studio.paused.toggle()
-                        }.accessibilityIdentifier("toggle-pause")
                         option(playText("gather"), "person.3.fill") {
                             studio.call(
-                                to: field.point(CGPoint(x: area.width / 2, y: field.bottom / 2)), all: true)
+                                to: field.point(CGPoint(x: area.width / 2, y: area.height / 2)), all: true)
                         }
                         option(playText("path.edit"), "pencil") {
                             dismissTools(); studio.edit()
                         }.accessibilityIdentifier("edit")
-                        option(playText("overview"), "arrow.down.right.and.arrow.up.left") {
-                            studio.camera = Camera(full: true)
-                        }.accessibilityIdentifier("overview")
-                        option(playText("zoom"), "plus.magnifyingglass") {
-                            studio.camera = field.camera; studio.camera.full = false;
-                            studio.camera.zoom = min(6, field.camera.zoom * 1.5)
-                        }
                         if !studio.game.actors.isEmpty {
                             Menu {
                                 ForEach(studio.game.actors) { a in
@@ -547,11 +567,11 @@ public struct HikersView: View {
                     }
                     if canReset {
                         option(
-                            playText(studio.onFrame ? "recovery.clear" : "reset"), "arrow.counterclockwise"
+                            playText(studio.recovering ? "recovery.clear" : "reset"), "arrow.counterclockwise"
                         ) { reset = true }
                         .accessibilityIdentifier("reset")
                     }
-                    option(playText("diagnostics.title"), "stethoscope") {
+                    option(playText("report.title"), "ladybug") {
                         studio.interrupt(); showingDiagnostics = true
                     }
                     .accessibilityIdentifier("diagnostics")
@@ -576,25 +596,144 @@ public struct HikersView: View {
         }
     }
 
+    private func chooseFromLibrary() {
+        Task {
+            await library.request(); photos = true
+        }
+    }
+
+    private var fixtures: [Backdrop] {
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["TEST_PLAYGROUND"].flatMap(UUID.init(uuidString:)) != nil {
+                return [.flan, .cat, .dogs]
+            }
+        #endif
+        return []
+    }
+
+    private func accessible(_ id: String) -> Bool {
+        fixtures.contains { $0.rawValue == id } || library.contains(id)
+    }
+
+    private func refreshLibrary() {
+        // Opening the empty frame or a directly imported file needs no library enumeration.
+        guard studio.asset != nil || studio.pendingRestore?.asset != nil || studio.recoveryAsset != nil else {
+            return
+        }
+        if fixtures.isEmpty { library.refresh() }
+        if let id = studio.asset, !accessible(id) {
+            if loading { cancelTask() }
+            checkpoint(.phase)
+            studio.hideUnavailablePhoto()
+            dismissTools()
+        }
+        preparePages()
+    }
+
+    private func preparePages() {
+        if !studio.sampling, !busy, let id = studio.pendingRestore?.asset, accessible(id) {
+            openAsset(id)
+        }
+        revision += 1
+    }
+
+    private func prefetch() async {
+        nearby = [:]
+        studio.neighbors = [:]; studio.directions = []
+        guard !studio.sampling, let id = studio.asset else { return }
+        if let index = fixtures.firstIndex(where: { $0.rawValue == id }) {
+            for d in [-1, 1] where fixtures.indices.contains(index + d) {
+                let sample = fixtures[index + d]
+                nearby[d] = sample.rawValue
+                studio.neighbors[d] = Artwork.background(sample)
+            }
+        } else {
+            nearby = library.adjacent(to: id)
+        }
+        studio.directions = Set(nearby.keys)
+        await withTaskGroup(of: (Int, CGImage?).self) { group in
+            for (direction, key) in nearby where studio.neighbors[direction] == nil {
+                group.addTask { [library] in (direction, try? await library.image(key)) }
+            }
+            for await (direction, image) in group {
+                guard !Task.isCancelled, studio.asset == id, !studio.sampling else { return }
+                studio.neighbors[direction] = image
+            }
+        }
+    }
+
+    private func turnPage(_ direction: Int) {
+        guard !busy, let id = nearby[direction], studio.directions.contains(direction) else {
+            studio.pageOffset = 0; return
+        }
+        dismissTools()
+        openAsset(id, preview: studio.neighbors[direction])
+    }
+
+    private func openAsset(_ id: String, preview: CGImage? = nil) {
+        cancelTask()
+        if let sample = fixtures.first(where: { $0.rawValue == id }) {
+            studio.importPhoto(Artwork.background(sample), original: nil, paths: sample.paths, asset: id)
+            studio.pageOffset = 0
+            return
+        }
+        let source = studio.world.state.id
+        let trace = Trace(Self.diagnostics)
+        trace.record(.photoStarted, .notice, reason: .picker)
+        loading = true
+        task = Task {
+            defer { if !Task.isCancelled { loading = false; previewImage = nil; studio.pageOffset = 0 } }
+            var stage = Reason.decode
+            do {
+                let image: CGImage
+                if let preview {
+                    image = preview
+                } else {
+                    image = try await Trace.$current.withValue(trace) { try await library.image(id) }
+                }
+                try Task.checkCancellation()
+                guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
+                previewImage = image
+                stage = .layout
+                var paths = [Ridge]()
+                if try studio.needsAnalysis(image, asset: id) {
+                    stage = .vision
+                    paths = try await trace.measure("Photo analysis") { try await Photo.analyze(image).paths }
+                }
+                try Task.checkCancellation()
+                guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
+                Trace.$current.withValue(trace) {
+                    studio.importPhoto(image, original: nil, paths: paths, asset: id)
+                }
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    trace.record(.cancelled, reason: stage)
+                    return
+                }
+                trace.record(.photoFailed, .error, reason: stage, error: error)
+                message = playText("error.open")
+            }
+        }
+    }
+
     private func selectPhoto() {
         dismissTools()
         #if DEBUG
             // Exercise the real import and relaunch path without access to a tester's photo library.
-            if let key = ProcessInfo.processInfo.environment["TEST_PLAYGROUND"], UUID(uuidString: key) != nil
-            {
-                studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+            if !fixtures.isEmpty {
+                openAsset(Backdrop.flan.rawValue)
                 return
             }
         #endif
         #if os(macOS)
             photoSources = true
         #else
-            photos = true
+            chooseFromLibrary()
         #endif
     }
 
     @ViewBuilder private var sources: some View {
-        Button(playText("photo.library")) { photos = true }
+        Button(playText("photo.library")) { chooseFromLibrary() }
         Button(playText("photo.file")) { files = true }
     }
 
@@ -615,7 +754,6 @@ public struct HikersView: View {
 
     private func dock(_ field: Field, bar: Double, side: Double, columns: Int) -> some View {
         VStack(spacing: 0) {
-            skyline
             VStack(spacing: 0) {
                 if let tray, studio.game.grabbed == nil {
                     LazyVGrid(
@@ -694,39 +832,20 @@ public struct HikersView: View {
                             .accessibilityIdentifier("capture")
                     }.frame(height: bar)
                 }
-            }.frame(maxWidth: 540).padding(.horizontal, max(6, side))
-                .frame(maxWidth: .infinity).background(ink)
+            }.frame(maxWidth: 540).padding(.horizontal, 6)
+                .background(ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, max(8, side)).frame(maxWidth: .infinity)
         }
     }
 
     private func shortcut(_ i: Int, _ bar: Double) -> some View {
         VStack(spacing: 2) {
             sprite(Artwork.icons[i], side: bar < 74 || typeSize.isAccessibilitySize ? 30 : 42)
-            Text(playText([studio.hasPhoto ? "photo.change" : "photo.choose", "team", "toys", "replay"][i]))
+            Text(playText(["photo.short", "team", "toys", "replay"][i]))
                 .font(.subheadline.bold())
                 .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).foregroundStyle(
                     tray == i ? gold : cream)
         }.frame(maxWidth: .infinity, minHeight: bar).contentShape(Rectangle())
-    }
-
-    private var skyline: some View {
-        ZStack(alignment: .bottom) {
-            Canvas { ctx, size in
-                var path = Path(); path.move(to: CGPoint(x: 0, y: size.height))
-                for n in 0...80 {
-                    let y = 12 + Double(Int(sin(Double(n) * 0.37) * 3)) * 2
-                    path.addLine(to: CGPoint(x: Double(n) * size.width / 80, y: y))
-                    path.addLine(to: CGPoint(x: Double(n + 1) * size.width / 80, y: y))
-                }
-                path.addLine(to: CGPoint(x: size.width, y: size.height)); path.closeSubpath()
-                ctx.stroke(path, with: .color(.blue.opacity(0.42)), lineWidth: 3)
-                ctx.fill(path, with: .color(ink))
-            }.frame(height: 24)
-            HStack(spacing: 1) {
-                sprite(Artwork.icons[10], side: 31); sprite(Artwork.icons[10], side: 18)
-                Spacer(); sprite(Artwork.icons[10], side: 22); sprite(Artwork.icons[10], side: 34)
-            }.padding(.horizontal, 12).padding(.bottom, 8)
-        }.allowsHitTesting(false)
     }
 
     private func add(
@@ -744,33 +863,18 @@ public struct HikersView: View {
 
     private func editor(_ draft: Draft) -> some View {
         let empty = draft.paths.isEmpty
-        let needsPath = draft.replacing && empty
         return VStack(spacing: 8) {
-            if needsPath { Text(playText("path.start")).font(.headline) }
             Text(playText("path.\(draft.instruction.rawValue)")).font(.subheadline.bold())
             HStack {
-                Button(playText("cancel")) {
-                    studio.cancelEdit()
-                }.accessibilityIdentifier("cancel")
-                if needsPath {
-                    #if os(macOS)
-                        Menu(playText("photo.other")) {
-                            Button(playText("photo.library")) { photos = true }
-                            Button(playText("photo.file")) { files = true }
-                        }
-                    #else
-                        Button(playText("photo.other")) { photos = true }
-                    #endif
-                } else {
-                    if !empty {
-                        Button(draft.erase ? playText("path.pen") : playText("path.eraser")) {
-                            studio.draft?.erase.toggle()
-                        }.accessibilityIdentifier("switch-tool")
-                    }
-                    Button(playText("path.done")) {
-                        studio.commit(); if !draft.replacing { checkpoint(.edit, trace: draft.trace) }
-                    }.disabled(empty).accessibilityIdentifier("commit")
+                Button(playText("cancel")) { studio.cancelEdit() }.accessibilityIdentifier("cancel")
+                if !empty {
+                    Button(draft.erase ? playText("path.pen") : playText("path.eraser")) {
+                        studio.draft?.erase.toggle()
+                    }.accessibilityIdentifier("switch-tool")
                 }
+                Button(playText("path.done")) {
+                    studio.commit(); checkpoint(.edit, trace: draft.trace)
+                }.disabled(empty).accessibilityIdentifier("commit")
             }.buttonStyle(.bordered).controlSize(.regular).frame(minHeight: 44)
         }.multilineTextAlignment(.center).padding(10).frame(maxWidth: .infinity).background(ink)
     }
@@ -779,7 +883,8 @@ public struct HikersView: View {
         VStack(spacing: 0) {
             HStack {
                 Button {
-                    studio.play()
+                    let events = studio.play()
+                    if audible { sound.play(events) }
                 } label: {
                     badge(studio.playing ? "pause.fill" : "play.fill")
                 }
@@ -845,7 +950,7 @@ public struct HikersView: View {
     private func cancelTask() {
         task?.cancel()
         task = nil
-        loading = false
+        loading = false; previewImage = nil; studio.pageOffset = 0
         exporting = false
     }
 
@@ -862,10 +967,14 @@ public struct HikersView: View {
                 try Task.checkCancellation()
                 let bytes = try await data()
                 stage = .decode
-                let photo = try await trace.measure("Photo analysis") { try await Photo.load(bytes) }
+                let (photo, key) = try await trace.measure("Photo analysis") {
+                    try await Photo.openFile(bytes)
+                }
                 try Task.checkCancellation()
                 Trace.$current.withValue(trace) {
-                    studio.importPhoto(photo.image, original: original, paths: photo.paths)
+                    studio.importPhoto(
+                        photo.image, original: original, paths: photo.paths,
+                        key: key)
                 }
             } catch {
                 if Task.isCancelled || error is CancellationError {
@@ -960,42 +1069,32 @@ private struct DiagnosticPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(playText("diagnostics.title")).font(.title2.bold())
+                Text(playText("report.title")).font(.title2.bold())
                 Spacer()
                 Button(playText("close")) { dismiss() }.accessibilityIdentifier("closeDiagnostics")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(playText("diagnostics.retention"))
-                    Text(playText("diagnostics.contents"))
-                    Text(playText("diagnostics.warning"))
-                    if let report {
-                        Text(playText("diagnostics.preview")).font(.headline)
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            let lines = String(decoding: report.data, as: UTF8.self).split(separator: "\n")
-                            ForEach(lines.indices, id: \.self) { i in
-                                Text(verbatim: String(lines[i])).font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    } else if deleted {
-                        Text(playText("diagnostics.deleted")).accessibilityIdentifier("diagnosticsDeleted")
-                    } else {
-                        ProgressView(playText("diagnostics.loading"))
+                    Text(playText("report.details"))
+                    Text(playText("report.privacy")).foregroundStyle(.secondary)
+                    if deleted {
+                        Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
+                    } else if report == nil {
+                        ProgressView(playText("report.loading"))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let report {
-                ShareLink(item: report, preview: SharePreview(playText("diagnostics.report"))) {
-                    Label(playText("diagnostics.share"), systemImage: "square.and.arrow.up").frame(
+                ShareLink(item: report, preview: SharePreview(playText("report.title"))) {
+                    Label(playText("report.share"), systemImage: "square.and.arrow.up").frame(
                         maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
-                Button(playText("diagnostics.delete"), role: .destructive) { confirming = true }
+                Button(playText("report.delete"), role: .destructive) { confirming = true }
                     .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
                     .confirmationDialog(
-                        playText("diagnostics.confirm"), isPresented: $confirming, titleVisibility: .visible
+                        playText("report.confirm"), isPresented: $confirming, titleVisibility: .visible
                     ) {
-                        Button(playText("diagnostics.clear"), role: .destructive) {
+                        Button(playText("report.clear"), role: .destructive) {
                             Task {
                                 do {
                                     try await diagnostics.clear()
@@ -1011,6 +1110,6 @@ private struct DiagnosticPanel: View {
                 .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
             #endif
             .task { report = DiagnosticReport(data: await diagnostics.snapshot()) }
-            .alert(playText("diagnostics.error"), isPresented: $failure) { Button(playText("close")) {} }
+            .alert(playText("report.error"), isPresented: $failure) { Button(playText("close")) {} }
     }
 }

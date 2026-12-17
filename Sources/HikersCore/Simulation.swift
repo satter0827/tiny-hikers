@@ -24,7 +24,7 @@ public enum Action: String, Codable, Sendable {
 }
 
 public struct Actor: Identifiable, Codable, Equatable, Sendable {
-    public let id: Int
+    public internal(set) var id: Int
     public let kind: Kind
     public let pace: Double
     public var position: CGPoint
@@ -69,13 +69,19 @@ public struct Actor: Identifiable, Codable, Equatable, Sendable {
     var wait = 0.0
     var cooldown = 0.0
     public internal(set) var carriedBy: Int?
+    var passer: Int?
+    var transfers = 0
+    var doorway: Int?
+    public var enteringTent: Double {
+        doorway == nil ? 0 : (1 - wait / Camp.entry).bounded(0, 1)
+    }
     public var center: CGPoint { position.offset(0, -kind.height / 2) }
 }
 
 public struct Simulation: Codable, Sendable {
     // Save the walk in progress, but never resume the tap sequence that started it.
     private enum CodingKeys: String, CodingKey {
-        case size, paths, actors, tick, impact, pendingImpact, lost, groupReturn
+        case size, paths, actors, tick, lost, groupReturn
         case serial, seed, held, pickup, hand, obstacle
     }
 
@@ -86,8 +92,16 @@ public struct Simulation: Codable, Sendable {
     public private(set) var paths: [Ridge]
     public internal(set) var actors: [Actor] = []
     public internal(set) var tick = 0
-    public internal(set) var impact = false
-    var pendingImpact: Bool?
+    public internal(set) var sounds = [SoundEvent]()
+    package internal(set) var pendingSounds = [SoundEvent]()
+    var lastStepSound = -Simulation.frequency
+    var exits: [Int: Exit] = [:]
+    public var isThrowing: Bool { !exits.isEmpty }
+    public internal(set) var departed: Actor?
+    struct Exit: Equatable, Sendable {
+        let bounds: CGRect
+        let original: Actor
+    }
     var lost: LostGear?
     var groupReturn: ReturnStyle?
 
@@ -104,6 +118,8 @@ public struct Simulation: Codable, Sendable {
 
     package var isRestorable: Bool {
         let ids = Set(actors.map(\.id))
+        let owners = actors.compactMap(\.carriedBy)
+        let people = Set(actors.filter { $0.kind.person && $0.visible }.map(\.id))
         let ground = floors
         // Decoding bypasses the checks in add, grab and Ridge.init.
         guard size.width > 0, size.height > 0, !paths.isEmpty, held.isEmpty, pickup == nil,
@@ -112,7 +128,7 @@ public struct Simulation: Codable, Sendable {
                 let slots = actors.filter { $0.kind == kind }.map { $0.personality.slot }
                 return Set(slots).count == slots.count
             }), actors.count - population <= Self.itemLimit,
-            ids.count == actors.count, serial >= 0, serial <= Int32.max,
+            ids.count == actors.count, Set(owners).count == owners.count, serial >= 0, serial <= Int32.max,
             tick >= 0, tick < Int.max / 2,
             ground.allSatisfy({ ridge in
                 Ridge(ridge.points) == ridge
@@ -129,18 +145,10 @@ public struct Simulation: Codable, Sendable {
                 && (a.floor.map { ground.indices.contains($0) } ?? true)
                 && (a.kind == .bridge) == (a.span != nil)
                 && a.validMotion(in: self) && a.personality.valid && !a.onFinger
-                && (a.carriedBy.map { ids.contains($0) && $0 != a.id } ?? true)
+                && (a.carriedBy.map {
+                    a.kind.loose && people.contains($0) && a.floor == nil && a.support == nil
+                } ?? true)
         }
-    }
-
-    init(layout: NumberedLayout) {
-        size = layout.size
-        paths = layout.paths
-        seed = layout.seed
-        serial = layout.serial
-        tick = layout.tick
-        impact = layout.impact
-        pendingImpact = layout.pendingImpact
     }
 
     public init(paths: [Ridge], aspect: Double, seed: UInt64 = .random(in: 1...UInt64.max)) {
@@ -220,7 +228,9 @@ public struct Simulation: Codable, Sendable {
     /// Only initial scenery and fixtures are placed directly on a surface.
     @discardableResult mutating func add(_ kind: Kind, at p: CGPoint) -> Int? {
         if kind == .bridge { return addBridge(from: p.offset(-65, 0), to: p.offset(65, 0)) }
-        guard let foot = floors.nearest(p), let id = spawn(kind, at: foot.point) else { return nil }
+        guard let foot = floors.nearest(p), kind != .rope || canHangRope(at: foot.point),
+            let id = spawn(kind, at: foot.point)
+        else { return nil }
         actors[actors.count - 1].land(foot)
         if kind == .rope { actors[actors.count - 1].length = ropeLength(at: foot.point) }
         if !kind.person { attract(to: actors[actors.count - 1]) }
@@ -259,14 +269,21 @@ public struct Simulation: Codable, Sendable {
         guard kind != .bridge, !paths.isEmpty else { return nil }
         let point = CGPoint(x: p.x.bounded(0, size.width), y: p.y.bounded(0, size.height))
         let recipient = handOff ? recipient(for: kind, near: point) : nil
-        if kind == .rope, let recipient, anchor(above: actors[recipient]) == nil { return nil }
+        if kind == .rope && ropeAnchor(near: point, handOff: handOff) == nil { return nil }
         guard let id = spawn(kind, at: point, reserving: saved) else { return nil }
         let i = actors.count - 1
         if kind.person {
             actors[i].personality.feel(feeling, newborn: true)
             actors[i].afterPlay = feeling != 0
         }
-        if let recipient { attach(i, to: recipient) } else { actors[i].launch(throwSpeed(velocity)) }
+        if let recipient {
+            attach(i, to: recipient)
+        } else {
+            actors[i].launch(kind == .rope ? .zero : throwSpeed(velocity))
+        }
+        if handOff && kind != .rope && velocity != .zero {
+            cue(.throwing, actors[i], hypot(velocity.x, velocity.y) / 640)
+        }
         return id
     }
 
@@ -303,11 +320,28 @@ public struct Simulation: Codable, Sendable {
         return serial
     }
 
+    package var scenery: Simulation {
+        var copy = self
+        copy.cancelTouch()
+        for member in copy.actors where member.kind.person { _ = copy.remove(member.id) }
+        copy.exits = [:]; copy.departed = nil; copy.sounds = []; copy.pendingSounds = []
+        copy.lost = nil; copy.signal = nil; copy.groupReturn = nil
+        return copy
+    }
+
     public mutating func moveTeam(from old: Simulation) {
         guard !paths.isEmpty else { return }
         let team = old.actors.filter(\.kind.person)
-        actors.removeAll(); lost = nil; groupReturn = nil
-        serial = old.serial
+        self = scenery
+        serial = max(serial, old.serial)
+        // A saved layout may predate the current team. Reassign only conflicting gear IDs.
+        let people = Set(team.map(\.id))
+        for i in actors.indices where people.contains(actors[i].id) {
+            let previous = actors[i].id
+            serial += 1
+            actors[i].id = serial
+            for j in actors.indices where actors[j].support == previous { actors[j].support = serial }
+        }
         for (i, member) in team.enumerated() {
             let path = i % paths.count
             let r = paths[path]
@@ -373,6 +407,7 @@ public struct Simulation: Codable, Sendable {
         let removed = actors[index]
         liftBridge(at: index)
         actors.remove(at: index)
+        if let owner = removed.tether { positionBalloons(of: owner) }
         return original ?? removed
     }
 
@@ -380,6 +415,15 @@ public struct Simulation: Codable, Sendable {
     // releases its riders and renumbers every later deck exactly once.
     private func deckIndex(at index: Int) -> Int {
         paths.count + actors.prefix(index).compactMap(\.span).count
+    }
+
+    // Keep the guide and drop on the same pair of footings.
+    public func movedBridge(to point: CGPoint) -> Ridge? {
+        guard let span = pickup?.span,
+            let start = paths.nearest(point.offset(-span.width / 2, 0)),
+            let end = paths.nearest(point.offset(span.width / 2, 0))
+        else { return nil }
+        return Terrain.bridge(start.point, end.point, height: size.height) ?? span
     }
 
     private mutating func liftBridge(at index: Int) {
@@ -393,9 +437,13 @@ public struct Simulation: Codable, Sendable {
     }
 
     mutating func disconnect(_ id: Int, keepingSnack: Bool = false) {
+        exits[id] = nil
         for i in actors.indices {
             if actors[i].target == id { actors[i].target = nil; actors[i].wait = 0 }
-            if (!keepingSnack && actors[i].carriedBy == id) || actors[i].support == id
+            if actors[i].doorway == id { actors[i].doorway = nil; actors[i].wait = 0.4 }
+            if actors[i].passer == id { actors[i].passer = nil }
+            if (actors[i].carriedBy == id && (!keepingSnack || actors[i].kind != .rice))
+                || actors[i].support == id
                 || actors[i].tether == id
             {
                 actors[i].launch(.zero)
@@ -420,7 +468,10 @@ public struct Simulation: Codable, Sendable {
         }
         if copy.span == nil {
             copy.land(floors.nearest(actor.position)!)
-            if copy.kind == .rope { copy.length = ropeLength(at: copy.position) }
+            if copy.kind == .rope {
+                guard canHangRope(at: copy.position) else { return false }
+                copy.length = ropeLength(at: copy.position)
+            }
             if copy.kind == .balloon { copy.launch(.zero) }
         }
         actors.append(copy)
@@ -430,9 +481,14 @@ public struct Simulation: Codable, Sendable {
     public mutating func tap(_ id: Int) {
         guard let i = actors.firstIndex(where: { $0.id == id }) else { return }
         guard actors[i].visible else { return }
-        pendingImpact = true
+        cue(actors[i].kind == .balloon ? .pop : .grab, actors[i])
         if actors[i].kind == .balloon { _ = remove(id); return }
-        if actors[i].support != nil || actors.contains(where: { $0.tether == id }) {
+        actors[i].doorway = nil
+        if actors[i].kind.person, actors.contains(where: { $0.tether == id }) {
+            actors[i].launch(CGPoint(x: actors[i].facing * 72, y: -278))
+            return
+        }
+        if actors[i].support != nil {
             dismount(i); return
         }
         if actors[i].peril != nil {
@@ -463,13 +519,19 @@ public struct Simulation: Codable, Sendable {
         guard let a = actors.first(where: { $0.id == id }) else { return }
         guard a.visible, held.isEmpty else { return }
         signal = nil
+        cue(.grab, a)
         held = [id]; pickup = a
         disconnect(id, keepingSnack: a.kind == .green)
     }
 
-    public mutating func drag(to p: CGPoint, feeling: Double = 0, paused: Bool = false) {
+    public mutating func drag(
+        to p: CGPoint, feeling: Double = 0, paused: Bool = false, viewport: CGRect? = nil
+    ) {
         guard let i = actors.firstIndex(where: { $0.id == grabbed }) else { return }
-        let point = Terrain.confined(p, in: size)
+        var point = Terrain.confined(p, in: size)
+        if actors[i].kind.person, let viewport {
+            point.x = p.x.bounded(min(0, viewport.minX), max(size.width, viewport.maxX))
+        }
         if hand.grip == nil {
             liftBridge(at: i)
             suspend(i)
@@ -490,8 +552,19 @@ public struct Simulation: Codable, Sendable {
         finishTouch(velocity: .zero, feeling: nil)
     }
 
-    @discardableResult public mutating func release(velocity: CGPoint = .zero, feeling: Double = 0) -> Bool {
-        finishTouch(velocity: velocity, feeling: feeling)
+    @discardableResult public mutating func release(
+        velocity: CGPoint = .zero, feeling: Double = 0, viewport: CGRect? = nil, screenScale: Double = 1
+    ) -> Bool {
+        if let pickup {
+            let speed = hypot(velocity.x, velocity.y)
+            if pickup.kind != .rope && speed > 70 { cue(.throwing, pickup, speed / 640) }
+            if pickup.kind.person, let viewport, abs(velocity.x) * screenScale >= Play.exitSpeed,
+                abs(velocity.x) > abs(velocity.y) * 0.7
+            {
+                exits[pickup.id] = Exit(bounds: viewport, original: pickup)
+            }
+        }
+        return finishTouch(velocity: velocity, feeling: feeling)
     }
 
     @discardableResult private mutating func finishTouch(velocity: CGPoint, feeling: Double?) -> Bool {
@@ -507,9 +580,7 @@ public struct Simulation: Codable, Sendable {
                 for j in actors.indices {
                     if let floor = actors[j].floor, floor >= index { actors[j].floor = floor + 1 }
                 }
-                let start = paths.nearest(a.position.offset(-span.width / 2, 0))!
-                let end = paths.nearest(a.position.offset(span.width / 2, 0))!
-                let current = Terrain.bridge(start.point, end.point, height: size.height) ?? span
+                let current = movedBridge(to: a.position) ?? span
                 actors[i].span = current
                 actors[i].position = current.at((current.left + current.right) / 2)
                 actors[i].action = .idle; actors[i].angle = 0
@@ -524,17 +595,21 @@ public struct Simulation: Codable, Sendable {
                     ? CGPoint(
                         x: velocity.x * 0.68 + a.velocity.x * 0.32, y: velocity.y * 0.68 + a.velocity.y * 0.32
                     ) : a.velocity
+                if exits[a.id] != nil, let grip = hand.grip {
+                    // The final finger sample may be ahead of the last physics step.
+                    actors[i].position.x = grip.x
+                } else if !(0...size.width).contains(a.position.x) {
+                    actors[i].position = Terrain.confined(a.position, in: size)
+                }
                 actors[i].launch(cancelled ? .zero : throwSpeed(speed))
                 actors[i].turn = cancelled ? 0 : a.turn
+            } else if a.kind == .rope && (cancelled || ropeAnchor(near: a.position) == nil) {
+                if let pickup { actors[i] = pickup }
+                return false
             } else if let target = recipient(for: a.kind, near: a.position) {
-                if a.kind == .rope && anchor(above: actors[target]) == nil {
-                    if let pickup { actors[i] = pickup } else { actors[i].launch(.zero) }
-                    return false
-                } else {
-                    attach(i, to: target)
-                }
+                attach(i, to: target)
             } else {
-                actors[i].launch(throwSpeed(velocity))
+                actors[i].launch(a.kind == .rope ? .zero : throwSpeed(velocity))
             }
         }
         return true
@@ -543,7 +618,8 @@ public struct Simulation: Codable, Sendable {
 
 extension Actor {
     mutating func clearConnections() {
-        support = nil; tether = nil; peril = nil; rideTime = 0; turn = 0
+        support = nil; tether = nil; doorway = nil; passer = nil; transfers = 0; peril = nil; rideTime = 0;
+        turn = 0
         landingImpact = 0; length = 0; onFinger = false; reaching = false; peeking = false
     }
     mutating func land(_ foot: Ground, continuing: Bool = false) {

@@ -161,13 +161,14 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     #expect(Set(recovery.map(\.operation)).count == 1)
 }
 
-@MainActor @Test func replacementDecisionKeepsItsOperation() async throws {
+@MainActor @Test func unreadableSaveDecisionKeepsItsOperation() async throws {
     let root = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let diagnostics = Diagnostics(directory: root.appendingPathComponent("logs"))
-    let studio = Studio(
-        store: WorldStore(directory: root.appendingPathComponent("World")), diagnostics: diagnostics)
-    studio.importPhoto(Artwork.background(.dogs), original: nil, paths: Backdrop.dogs.paths)
+    let folder = root.appendingPathComponent("World")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data([0]).write(to: folder.appendingPathComponent("world.json"))
+    let studio = Studio(store: WorldStore(directory: folder), diagnostics: diagnostics)
     for accept in [false, true] {
         let trace = Trace(diagnostics)
         trace.record(.photoStarted, reason: .picker)
@@ -176,22 +177,18 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
             studio.importPhoto(
                 Artwork.background(.cat), original: nil, paths: accept ? [] : Backdrop.cat.paths)
         }
-        if accept {
-            studio.draft?.paths = Backdrop.cat.paths
-            studio.commit()
-        }
         let prompt = try #require(try await entries(diagnostics).last)
-        #expect(prompt.event == .replacementRequested)
+        #expect(prompt.event == .recoveryRequested)
         #expect(prompt.operation == trace.id)
-        studio.resolveReplacement(accept: accept)
+        studio.resolveRecovery(accept: accept)
         let result = try await entries(diagnostics).filter { $0.operation == prompt.operation }
         if accept {
             #expect(
                 result.map(\.event) == [
-                    .photoStarted, .terrainReady, .replacementRequested, .saved, .committed,
+                    .photoStarted, .terrainReady, .recoveryRequested, .saved, .committed,
                 ])
         } else {
-            #expect(result.map(\.event) == [.photoStarted, .terrainReady, .replacementRequested, .cancelled])
+            #expect(result.map(\.event) == [.photoStarted, .terrainReady, .recoveryRequested, .cancelled])
         }
     }
 }
@@ -209,21 +206,16 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     trace.record(.photoStarted, reason: .file)
     let photo = try await trace.measure("Photo analysis") { try await Photo.load(data) }
     #expect(Trace.current == nil)
+    try FileManager.default.moveItem(at: store.directory, to: root.appendingPathComponent("backup"))
+    try Data().write(to: store.directory)
     Trace.$current.withValue(trace) {
         studio.importPhoto(photo.image, original: nil, paths: photo.paths)
     }
-    if photo.paths.isEmpty {
-        studio.draft?.paths = Backdrop.cat.paths
-        studio.commit()
-    }
-    try FileManager.default.moveItem(at: store.directory, to: root.appendingPathComponent("backup"))
-    try Data().write(to: store.directory)
-    studio.resolveReplacement(accept: true)
     #expect(studio.world.state.id == original)
     let result = try await entries(diagnostics).filter { $0.operation == trace.id }
     #expect(result.prefix(2).map(\.event) == [.photoStarted, .decoded])
     #expect(result.contains { $0.event == .visionResult || $0.event == .visionFallback })
-    #expect(result.suffix(3).map(\.event) == [.terrainReady, .replacementRequested, .saveFailed])
+    #expect(result.suffix(2).map(\.event) == [.terrainReady, .saveFailed])
     #expect(result.last?.reason == .directory)
 }
 

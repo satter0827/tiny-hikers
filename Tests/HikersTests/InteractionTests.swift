@@ -133,11 +133,11 @@ func toolsExposeLowerPlatformsAndPreserveManualZoom(sample: Backdrop) {
     for view in [
         CGSize(width: 390, height: 505), CGSize(width: 320, height: 310), CGSize(width: 754, height: 198),
     ] {
-        let camera = Camera().fitted(to: game.size, in: view, path: game.paths.first, placing: true)
+        let camera = Camera()
         let rect = camera.rect(game.size, in: view)
         #expect(rect.minY >= -0.001 && rect.maxY <= view.height + 0.001)
         let manual = Camera(zoom: 2, offset: CGSize(width: 20, height: -70))
-        #expect(manual.fitted(to: game.size, in: view, path: game.paths.first, placing: true) == manual)
+        #expect(Field.photo(in: view, size: game.size, camera: manual, bin: .null).camera == manual)
     }
 }
 

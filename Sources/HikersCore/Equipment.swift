@@ -4,11 +4,18 @@ import CoreGraphics
 public enum Play {
     public static let arm = 53.0
     public static let ropeReach = 266.0
+    static let minimumRopeLength = 10.0
     static let balloonsPerPerson = 3
     public static let landingDuration = 0.32
     static let deadline = Simulation.frequency * 8
     static let padRadius = 27.0
     static let maxLift = 805.0
+    static let exitSpeed = 165.0
+    static let floatGravity = 0.58
+    static let balloonSpacing = 34.0
+    static let balloonMargin = 20.0
+    static let balloonTop = Kind.balloon.height + 4
+    static let windup = 0.26
     static let shock = 320.0
     static let impactRadius = 37.0
     static let climbingSpeed = 62.0
@@ -31,11 +38,26 @@ extension Simulation {
         min(Play.ropeReach, max(0, size.height - p.y - Kind.red.height))
     }
 
+    func canHangRope(at point: CGPoint) -> Bool {
+        ropeLength(at: point) > Play.minimumRopeLength
+    }
+
+    public func ropeAnchor(near point: CGPoint, handOff: Bool = true) -> CGPoint? {
+        if handOff, let index = recipient(for: .rope, near: point) {
+            return anchor(above: actors[index])?.point
+        }
+        guard let foot = shadow(below: point, for: .rope), canHangRope(at: foot)
+        else { return nil }
+        return foot
+    }
+
     func anchor(above person: Actor) -> Ground? {
         floors.enumerated().compactMap { index, path -> Ground? in
             let q = path.at(person.position.x)
             let dy = person.center.y - q.y
-            guard abs(q.x - person.position.x) < 38, dy >= 0, dy <= Play.ropeReach else { return nil }
+            guard abs(q.x - person.position.x) < 38, dy >= 0, dy <= Play.ropeReach,
+                canHangRope(at: q)
+            else { return nil }
             return Ground(index: index, point: q)
         }.max { $0.point.y < $1.point.y }
     }
@@ -69,16 +91,18 @@ extension Simulation {
             actors[gear].land(foot)
             actors[gear].length = ropeLength(at: foot.point)
             takeRope(i, gear)
+            cue(.rope, actors[gear])
         } else {
             let count = actors.filter { $0.tether == person.id }.count
-            if person.support != nil || count == 0 || person.floor != nil { actors[i].launch(.zero) }
+            if person.support != nil || count >= 1 { actors[i].launch(.zero) }
             actors[gear].launch(.zero); actors[gear].tether = person.id
-            actors[gear].position = person.position.offset(Double(count) * 20 - 10, -person.kind.height)
+            positionBalloons(of: person.id)
         }
     }
 
     private mutating func takeRope(_ i: Int, _ k: Int) {
         let rope = actors[k]
+        exits[actors[i].id] = nil
         let reach = rope.gripDistance(to: actors[i].center)
         let speed = actors[i].velocity.x
         actors[i].launch(.zero)
@@ -167,14 +191,23 @@ extension Simulation {
         } else {
             actors[i].position = gear.seat(actors[i].length)
             actors[i].angle = gear.angle
-            if actors[i].rideTime > 2.6 { dismount(i) }
+            if actors[i].rideTime > 2.6 {
+                dismount(i)
+            } else if actors[i].rideTime >= Play.windup && actors[i].peeking {
+                let side = actors[i].length
+                actors[i].launch(CGPoint(x: 0, y: -285))
+                actors[i].position = gear.seat(side)
+            }
         }
     }
 
     mutating func autoAttach() {
         for k in actors.indices where actors[k].available && actors[k].cooldown <= 0 {
             let gear = actors[k]
-            guard gear.kind == .balloon || (gear.kind == .rope && gear.settled && gear.length > 10) else {
+            guard
+                gear.kind == .balloon
+                    || (gear.kind == .rope && gear.settled && gear.length > Play.minimumRopeLength)
+            else {
                 continue
             }
             for i in actors.indices
@@ -186,7 +219,9 @@ extension Simulation {
                 if gear.kind == .rope && gear.distanceToRope(a.center) < 28
                     && a.center.y > gear.position.y + 18
                 {
-                    takeRope(i, k); break
+                    takeRope(i, k)
+                    emit(.rope, gear)
+                    break
                 }
                 if gear.kind == .balloon && gear.position.distance(to: a.center) < 55 {
                     attach(k, to: i); break
@@ -195,18 +230,29 @@ extension Simulation {
         }
     }
 
+    mutating func positionBalloons(of owner: Int) {
+        for j in actors.indices where actors[j].tether == owner { moveBalloon(j) }
+    }
+
     mutating func moveBalloon(_ i: Int) {
         let b = actors[i]
         if let id = b.tether, let person = actors.first(where: { $0.id == id && $0.visible }) {
             let rank = actors.prefix(i).filter { $0.tether == id }.count
             let n = actors.filter { $0.tether == id }.count
-            let dx = (Double(rank) - Double(n - 1) / 2) * 34
-            actors[i].position = person.position.offset(dx, -person.kind.height - 10 + abs(dx) * 0.4)
+            let halfSpan = Double(n - 1) * Play.balloonSpacing / 2
+            let dx = Double(rank) * Play.balloonSpacing - halfSpan
+            let margin = Play.balloonMargin + halfSpan
+            let y = person.position.y - person.kind.height - 10
+            // Make room alongside the hat when the path already touches the top of the photo.
+            let side = person.position.x < size.width / 2 ? 1.0 : -1.0
+            let shift = min(max(0, Play.balloonTop - y), 40) / 40 * (halfSpan + 44)
+            let center = (person.position.x + side * shift).bounded(margin, size.width - margin)
+            actors[i].position = CGPoint(x: center + dx, y: max(Play.balloonTop, y + abs(dx) * 0.4))
         } else {
             actors[i].tether = nil
-            let dy = max(b.kind.height + 4, b.position.y - 56 * Self.dt)
+            let dy = max(Play.balloonTop, b.position.y - 56 * Self.dt)
             let dx = (b.position.x + (b.velocity.x + 8 * sin(Double(tick) * Self.dt)) * Self.dt).bounded(
-                20, size.width - 20)
+                Play.balloonMargin, size.width - Play.balloonMargin)
             actors[i].position = CGPoint(x: dx, y: dy); actors[i].velocity.x *= 0.96
         }
     }
@@ -217,20 +263,23 @@ extension Simulation {
         let side = offset < 0 ? -1.0 : 1.0
         actors[k].turn = side * min(7, impact * 0.025 + 0.8)
         actors[k].effect = 0.28
+        var prank = false
+        emit(.seesaw, board, max(0.4, impact / 400))
         if impact > 100 {
             for j in actors.indices where actors[j].support == board.id && actors[j].length * side < 0 {
                 let lever = (abs(offset) / Play.arm).bounded(0.35, 1)
                 let power = min(Play.maxLift, 205 + impact * lever * (a.kind.person ? 1.1 : 0.7))
                 actors[j].launch(CGPoint(x: -side * power * 0.34, y: -power))
                 actors[j].cooldown = 0.38
-                self.impact = true
+                prank = true
             }
         }
         a.launch(.zero)
         a.support = board.id
         a.length = abs(offset) < 15 ? side * 25 : offset
         a.position = board.seat(a.length)
-        a.action = a.kind.person ? .idle : .air
+        a.action = a.kind.person ? (prank ? .wave : .idle) : .air
+        if !prank { attract(to: board, excluding: a.id) }
     }
 
     func boardHit(_ a: Actor, from old: CGPoint) -> (Int, CGPoint)? {

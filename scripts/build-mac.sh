@@ -38,6 +38,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSPhotoLibraryUsageDescription</key><string>Swipe through the photos you allow to play with your hikers. Your originals stay unchanged.</string>
 </dict></plist>
 PLIST
 /usr/libexec/PlistBuddy -c "Merge App/Location.plist" "$app/Contents/Info.plist"

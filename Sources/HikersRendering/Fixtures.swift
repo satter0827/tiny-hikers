@@ -153,7 +153,7 @@ enum Fixtures {
         }
     }
 
-    static func rig(_ a: Actor, _ c: CGContext) {
+    static func rig(_ a: Actor, _ c: CGContext, actors: [Actor]) {
         let p = a.position
         guard let peril = a.peril else { return }
         switch peril {
@@ -173,7 +173,15 @@ enum Fixtures {
                     sprite(balloon, c, q, 48)
                 }
             case .rescue:
-                line(c, trip.end.point.offset(0, -25), harness, "y", 3)
+                if let helper = actors.first(where: {
+                    $0.id == trip.host && $0.visible && $0.action != .dangling && $0.floor != nil
+                }) {
+                    let hand = helper.center.offset(16 * helper.facing, -4)
+                    let grip = a.center.offset(-14 * a.facing, -10)
+                    let reel = min(1, max(0, 1 - trip.progress) * 9)
+                    let end = hand.offset((grip.x - hand.x) * reel, (grip.y - hand.y) * reel)
+                    line(c, hand, end, "y", 3)
+                }
             case .souvenir:
                 if let gift = trip.gift { sprite(Artwork.image(gift), c, p.offset(20, -10), 32) }
             default: break

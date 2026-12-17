@@ -5,18 +5,18 @@ import OSLog
 // Never interpolate Error descriptions, image metadata, URLs or gesture coordinates.
 package enum Event: String, Codable, Sendable {
     case launch, active, inactive, background, disappeared, slowUpdate, updatesResumed
-    case restoreStarted, restoreMissing, restoreFailed, layoutConverted, restored
+    case restoreStarted, restoreMissing, restoreFailed, restored
     case checkpoint, saveFailed, saveRecovered, saved, cleanupFailed, resetFailed, frameOpened, sampleClosed
     case photoStarted, decoded, visionFallback, visionResult, terrainReady, photoFailed, cancelled
     case exportStarted, exportStep, encoded, delivered, exportFailed, sharePresented, shareDismissed
-    case replacementRequested, sample, edit, committed, captured, grab, release, tap, call, added, removed,
+    case recoveryRequested, sample, edit, committed, captured, grab, release, tap, call, added, removed,
         undone, rejected
     case supportChanged, bridgeDetached, bounced, landed, fell, returnStarted, returned, pickedUp,
         invalidState
 }
 
 package enum Reason: String, Codable, Sendable {
-    case manifestRead, manifestDecode, validation, imageRead, dimensions
+    case manifestRead, manifestDecode, layout, validation, imageRead, dimensions
     case directory, backup, imageEncode, imageWrite, manifestEncode, manifestWrite, cleanup
     case timer, phase, world, actors, edit, exit, menu, processing, dialog
     case picker, file, decode, vision, noSubject, invalidMask, mask, manual, automatic

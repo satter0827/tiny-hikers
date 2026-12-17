@@ -25,6 +25,13 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     let baseline = try translations(localized("en"))
     let strings = try translations(text)
     #expect(Set(strings.keys) == Set(baseline.keys))
+    for key in [
+        "fill", "overview", "photo.short", "photo.previous", "photo.next", "controls.show", "controls.hide",
+        "report.title", "report.details", "report.privacy", "report.share", "report.delete", "report.confirm",
+        "report.deleted", "report.error", "report.loading", "report.clear", "action.jump",
+    ] {
+        #expect(strings[key] != nil)
+    }
     #expect(text("app.name") == (language == "ja" ? "フォトコトコ" : "Photokotoko"))
     for (key, value) in strings {
         #expect(!value.isEmpty && value != key)
@@ -62,11 +69,11 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     let filename = language == "ja" ? "usage.md" : "usage.\(language).md"
     let guide = try String(contentsOf: root.appending(path: "docs/guides/\(filename)"), encoding: .utf8)
     for key in [
-        "sky.local", "photo.open", "photo.choose", "photo.change", "back", "undo", "team", "toys", "replay",
+        "sky.local", "photo.open", "photo.choose", "photo.short", "back", "undo", "team", "toys", "replay",
         "gather",
         "path.edit", "path.done", "save.photo", "save.video", "share.photo", "share.video", "stage.photo",
-        "reset", "reset.clear", "recovery.clear", "recovery.start", "diagnostics.title", "diagnostics.share",
-        "diagnostics.delete",
+        "reset", "reset.clear", "recovery.clear", "recovery.start", "report.title", "report.share",
+        "report.delete",
     ] {
         let found = guide.contains(text(key))
         #expect(found, "\(filename) — \(key)")
@@ -111,32 +118,20 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     #expect(text.name(last, in: studio.game.actors).hasSuffix("2"))
 }
 
-@MainActor @Test func cancellingPhotoReplacementPreservesHomeAndSample() throws {
+@MainActor @Test func selectingCurrentPhotoPreservesHome() throws {
     let studio = Studio()
     let image = Artwork.background(.cat)
-    studio.importPhoto(image, original: nil, paths: Backdrop.cat.paths)
+    studio.importPhoto(image, original: nil, paths: Backdrop.cat.paths, key: "cat")
     studio.place(.tent)
     studio.advance(now: 0)
     studio.advance(now: 0.1)
     studio.paused = true
-    studio.camera.full = true
+    studio.camera.fill = true
     let home = studio.world
     studio.choose(.dogs)
-    let sample = studio.world.state.id
-    studio.importPhoto(image, original: nil, paths: Backdrop.flan.paths)
-    #expect(studio.replacement == .photo && studio.movingPeople && studio.sampling)
-    studio.resolveReplacement(accept: false)
-    #expect(studio.draft == nil && studio.world.state.id == sample)
-    studio.goBack()
-    #expect(studio.camera.full && studio.paused)
+    studio.importPhoto(image, original: nil, paths: [], key: "cat")
+    #expect(studio.camera.fill && studio.paused)
     #expect(studio.game.actors == home.state.game.actors)
-    studio.importPhoto(image, original: nil, paths: [])
-    studio.commit()
-    #expect(!studio.awaitingReplacement)
-    studio.draft?.paths = Backdrop.cat.paths
-    studio.commit()
-    #expect(studio.awaitingReplacement)
-    studio.resolveReplacement(accept: false)
     #expect(studio.world.state.id == home.state.id)
     studio.capture()
     #expect(studio.clip.count > 1)
@@ -154,18 +149,16 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     let photo = Artwork.background(.cat)
     studio.choose(.dogs)
     studio.importPhoto(photo, original: nil, paths: Backdrop.cat.paths)
-    try #require(studio.replacement == .unreadableSave)
+    try #require(studio.awaitingRecovery)
     #expect(try Data(contentsOf: manifest) == invalid)
-    studio.resolveReplacement(accept: false)
+    studio.resolveRecovery(accept: false)
     #expect(studio.sampling)
     studio.goBack()
     #expect(studio.onFrame && studio.canReset)
     studio.importPhoto(photo, original: nil, paths: [])
-    studio.draft?.paths = Backdrop.cat.paths
-    studio.commit()
-    #expect(studio.replacement == .unreadableSave)
+    #expect(studio.awaitingRecovery)
     #expect(try Data(contentsOf: manifest) == invalid)
-    studio.resolveReplacement(accept: true)
+    studio.resolveRecovery(accept: true)
     #expect(studio.hasPhoto)
     #expect(try store.read().state.id == studio.world.state.id)
 }
@@ -176,12 +169,11 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     let studio = Studio(store: WorldStore(directory: directory))
     studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths)
     let home = studio.world
-    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
     let manifest = directory.appending(path: "world.json")
     try FileManager.default.removeItem(at: manifest)
     try FileManager.default.createDirectory(at: manifest, withIntermediateDirectories: false)
-    studio.resolveReplacement(accept: true)
-    #expect(studio.feedback == .saveError && !studio.awaitingReplacement)
+    studio.importPhoto(Artwork.background(.flan), original: nil, paths: Backdrop.flan.paths)
+    #expect(studio.feedback == .saveError)
     #expect(studio.draft == nil && studio.world.state.id == home.state.id)
     #expect(studio.game.actors == home.state.game.actors)
 }

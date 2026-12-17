@@ -115,12 +115,26 @@ extension Simulation {
         return choices.last
     }
 
+    func interested(_ person: Actor, in item: Actor) -> Bool {
+        guard !item.kind.person else { return false }
+        if item.kind == .tent
+            && (person.position.distance(to: item.position) > Camp.radius
+                || actors.contains(where: { $0.doorway == item.id }))
+        {
+            return false
+        }
+        let count = actors.lazy.filter { $0.target == item.id || $0.support == item.id }.count
+        if item.kind.loose && person.position.distance(to: item.position) > Possession.reach { return false }
+        return count < (item.kind == .tent ? 1 : 2)
+    }
+
     mutating func attract(to item: Actor, excluding: Int? = nil) {
         let ground = floors
         guard let site = item.playSite(on: ground) else { return }
         let candidates = actors.indices.filter {
             let a = actors[$0]
-            guard a.kind.person, a.id != excluding, a.settled, !a.keen, !a.responding,
+            guard a.kind.person, a.id != excluding, interested(a, in: item), a.settled, !a.keen,
+                !a.responding,
                 a.lastTarget != item.id, let floor = a.floor
             else { return false }
             return ground.canWalk(from: floor, to: site.index)

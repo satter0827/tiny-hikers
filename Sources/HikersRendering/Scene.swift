@@ -53,7 +53,7 @@ public struct SceneRenderer: Sendable {
             }
         }
         for a in frame.actors where a.kind.person && a.visible {
-            Fixtures.rig(a, c)
+            Fixtures.rig(a, c, actors: frame.actors)
             draw(a, tick: frame.tick, in: c, quiet: reduceMotion)
         }
         for a in frame.actors where a.carriedBy != nil {
@@ -103,6 +103,7 @@ public struct SceneRenderer: Sendable {
                 if trip.style == .rebound && !quiet { angle = trip.progress * 4 * .pi }
             }
         }
+        if a.enteringTent > 0 && !quiet { h *= max(0.03, 1 - a.enteringTent) }
         if a.kind == .tent {
             if a.action == .air {
                 h *= 0.43

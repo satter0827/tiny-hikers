@@ -3,7 +3,7 @@ import CoreGraphics
 
 extension Simulation {
     public mutating func step() {
-        tick += 1; impact = pendingImpact == true; pendingImpact = nil
+        tick += 1; sounds = takePendingSounds(); departed = nil
         if let lost, tick - lost.tick > Play.deadline { self.lost = nil }
         advanceRipple(by: Self.dt)
         handleTouch()
@@ -28,14 +28,8 @@ extension Simulation {
             if actors[i].support != nil { ride(i); continue }
             if actors[i].kind == .balloon { continue }
             var a = actors[i]
-            if let owner = a.carriedBy {
-                if !actors.contains(where: {
-                    $0.id == owner
-                        && ($0.action == .snack
-                            || ($0.kind == .green && ($0.floor == nil || $0.landingImpact > 0) && $0.visible))
-                }) {
-                    a.launch(CGPoint(x: random() * 200 - 100, y: -160))
-                }
+            if a.carriedBy != nil {
+                continue
             } else if let peril = a.peril {
                 updatePeril(&a)
                 if case .returning(let trip) = peril, let gift = trip.gift, a.settled {
@@ -45,20 +39,41 @@ extension Simulation {
                 if a.kind.loose {
                     roll(&a, on: ground[floor])
                 } else if a.kind.person {
-                    if a.wait > 0 { a.wait -= Self.dt } else { walk(&a, on: floor, ground) }
+                    if a.wait > 0 {
+                        a.wait -= Self.dt
+                        if a.wait <= 0 && a.doorway != nil { leaveTent(&a) }
+                    } else {
+                        walk(&a, on: floor, ground)
+                    }
                 }
             } else {
                 fly(&a, ground)
+                if let exit = exits[a.id], a.floor == nil, a.peril == nil, a.support == nil,
+                    (a.velocity.x < 0 && a.position.x < exit.bounds.minX
+                        || a.velocity.x > 0 && a.position.x > exit.bounds.maxX)
+                {
+                    gone.append(a.id)
+                    continue
+                }
                 if a.position.y - a.kind.height > size.height {
+                    exits[a.id] = nil
                     if a.kind.person { disappear(&a) } else { gone.append(a.id) }
                 }
             }
             actors[i] = a
         }
-        contacts()
         for id in gone {
-            if let item = remove(id) { lost = LostGear(kind: item.kind, tick: tick) }
+            let original = exits[id]?.original
+            if let item = remove(id) {
+                if item.kind.person {
+                    departed = original
+                } else {
+                    lost = LostGear(kind: item.kind, tick: tick)
+                }
+            }
         }
+        possessions()
+        contacts()
         for (kind, p) in recovered { drop(kind, at: p, handOff: false) }
         spreadOut(on: ground, maxShift: 2)
         for i in actors.indices {
@@ -88,12 +103,12 @@ extension Simulation {
             a.velocity.y = n == 2 ? 0 : -83
             a.velocity.x *= 0.92
         } else {
-            a.velocity.y += Self.gravity * Self.dt
+            a.velocity.y += Self.gravity * Self.dt * (n == 1 ? Play.floatGravity : 1)
             if n == 1 { a.velocity.y = min(a.velocity.y, 85) }
         }
         a.position = old.offset(a.velocity.x * Self.dt, a.velocity.y * Self.dt)
         let margin = min(20.0, max(0, min(old.x, size.width - old.x)))
-        if a.position.x < margin || a.position.x > size.width - margin {
+        if exits[a.id] == nil && (a.position.x < margin || a.position.x > size.width - margin) {
             a.position.x = a.position.x.bounded(margin, size.width - margin)
             if (a.position.x - size.width / 2) * a.velocity.x > 0 { a.velocity.x *= -0.64 }
         }
@@ -115,10 +130,13 @@ extension Simulation {
             return
         }
         if let (k, point) = board, point.y <= (foot?.point.y ?? .infinity) {
+            exits[a.id] = nil
             onBoard(&a, k, hitX: point.x, impact: a.velocity.y)
             return
         }
-        if let foot {
+        // After a path or a bridge is removed the rope may fall past the last usable anchor.
+        if let foot, a.kind != .rope || canHangRope(at: foot.point) {
+            exits[a.id] = nil
             let speed = a.velocity
             a.land(foot, continuing: true)
             Trace.current?.record(
@@ -126,7 +144,7 @@ extension Simulation {
             if !a.kind.person && !a.kind.loose {
                 if a.kind == .rope { a.length = ropeLength(at: foot.point) }
                 a.effect = Play.landingDuration
-                attract(to: a); impact = true
+                attract(to: a); emit(.land, a, speed.y / 600)
                 return
             }
             if a.cooldown <= 0 && a.grace <= 0,
@@ -137,6 +155,7 @@ extension Simulation {
             {
                 bounce(&a, pad, speed: speed)
             } else if a.kind.loose {
+                emit(a.kind == .ball ? .bounce : .land, a, speed.y / 580)
                 a.velocity.x = speed.x * 0.72
                 if speed.y > 110 {
                     a.launch(CGPoint(x: a.velocity.x, y: -speed.y * (a.kind == .ball ? 0.73 : 0.34)))
@@ -146,8 +165,8 @@ extension Simulation {
             } else {
                 a.landingImpact = speed.y
                 a.effect = Play.landingDuration
+                emit(.land, a, speed.y / 610)
                 if speed.y > Play.shock {
-                    impact = true
                     a.action = a.kind == .red ? .wave : .idle
                     a.wait = 0.32
                 }
@@ -162,7 +181,7 @@ extension Simulation {
                 }
             }
         } else {
-            catchEdge(&a, from: old)
+            if exits[a.id] == nil { catchEdge(&a, from: old) }
         }
     }
 
@@ -181,6 +200,7 @@ extension Simulation {
             for j in bodies where i != j && actors[j].contactDelay <= 0 {
                 let b = actors[j]
                 if case .returning = b.peril { continue }
+                if a.passer == b.id || b.passer == a.id { continue }
                 let direction = b.position.x < a.position.x ? -1.0 : 1.0
                 if landed {
                     guard b.floor == a.floor || b.peril != nil,
@@ -191,6 +211,7 @@ extension Simulation {
                     guard hypot(dx, dy) < 32, dx * a.velocity.x + dy * a.velocity.y > 0 else { continue }
                 }
                 let strength = landed ? a.landingImpact : min(640, hypot(a.velocity.x, a.velocity.y))
+                exits[b.id] = nil
                 actors[j].launch(
                     CGPoint(x: direction * min(190, 70 + strength * 0.19), y: -min(245, 95 + strength * 0.24))
                 )
@@ -202,7 +223,8 @@ extension Simulation {
                     actors[i].velocity.x *= -0.46
                     actors[i].velocity.y = -max(110, strength * 0.45)
                     actors[i].contactDelay = 0.20
-                    impact = true
+                    exits[a.id] = nil
+                    emit(a.kind == .ball ? .bounce : .land, a, strength / 520)
                     break
                 }
             }
@@ -214,12 +236,12 @@ extension Simulation {
             .bounced, reason: .contact,
             Evidence(tick: tick, actor: a.id, related: actors[i].id, previousFloor: a.floor))
         let offset = (a.position.x - actors[i].position.x) / Play.padRadius
-        let lift = min(Play.maxLift, 415 + max(0, speed.y) * 0.54)
+        let lift = min(Play.maxLift, 460 + max(0, speed.y) * 0.54) * (1 - abs(offset) * 0.29)
         let direction = abs(offset) < 0.08 && speed.x == 0 ? a.facing * 0.13 : offset
         a.launch(CGPoint(x: (speed.x * 0.58 + direction * 210).bounded(-340, 340), y: -lift))
         a.cooldown = 0.33
         actors[i].effect = 0.3
-        impact = true
+        emit(.spring, a, lift / Play.maxLift)
         attract(to: actors[i], excluding: a.id)
     }
 }

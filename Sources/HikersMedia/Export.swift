@@ -91,7 +91,7 @@ public struct Export: Sendable {
                     let audio = directory.appendingPathComponent("effects.m4a")
                     stage = .effects
                     Trace.current?.record(.exportStep, reason: stage)
-                    try Effects.write(frames.map(\.impact), to: audio)
+                    try Effects.write(frames.map(\.sounds), to: audio)
                     stage = .mux
                     Trace.current?.record(.exportStep, reason: stage)
                     try await combine(movie: movie, audio: audio, to: file)

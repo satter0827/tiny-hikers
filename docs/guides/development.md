@@ -27,15 +27,15 @@ make docs
 
 ### 表示する言葉を変える
 
-画面とVoiceOverの文章は `Sources/HikersUI/Resources`、表示名と写真追加の目的文は `App` の各言語の `.lproj` にあります。意味が同じ箇所は同じキーを使い、引数を含む文は語順ごと訳します。数によって形が変わる語は `Localizable.stringsdict` に定義します。[4言語の遊び方](README.md)も同時に更新します。
+画面とVoiceOverの文章は `Sources/HikersUI/Resources`、表示名と写真の閲覧と追加の目的文は `App` の各言語の `.lproj` にあります。意味が同じ箇所は同じキーを使い、引数を含む文は語順ごと訳します。数によって形が変わる語は `Localizable.stringsdict` に定義します。[4言語の遊び方](README.md)も同時に更新します。
 
 ### 動作を確認する
 
 1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
-2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で初回の白い枠、おためしからの復帰、再起動とリセット、こびとと遊び道具の追加、リプレイ、共有の取消、道の編集を検査します。4言語の写真選択、見本、リプレイの表示、英語の大きな文字、日本語の人数と個数、共有範囲、写真の差し替えとリセットの確認文も照合します。再起動の検査には同梱画像と専用の一時保存先を使います。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
-3. `make release` で実機向けに署名なしでビルドし、arm64、4言語の表示名と写真追加の目的文、画面の翻訳ファイルを検査します。この成果物だけでは端末にインストールできません。
+2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で初回の白い枠、おためしからの復帰、再起動とリセット、こびとと遊び道具の追加、リプレイ、共有の取消、道の編集を検査します。4言語の写真選択、見本、リプレイの表示、英語の大きな文字、日本語の人数と個数、共有範囲、一時停止中の写真送り、不具合報告とリセットの確認文も照合します。再起動の検査には同梱画像と専用の一時保存先を使います。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
+3. `make release` で実機向けに署名なしでビルドし、arm64、4言語の表示名と写真の閲覧と追加の目的文、画面の翻訳ファイルを検査します。この成果物だけでは端末にインストールできません。
 4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。
-5. 実機では写真の選択、オフラインでの解析、縦横の向き、長時間の再生、写真追加の許可と拒否、共有先での再生、原本の保持を確認します。[30枚の評価](../specifications/verification.md#被写体と経路)は見本と分け、集計結果だけを記録します。
+5. 実機では写真の選択、オフラインでの解析、縦横の向き、長時間の再生、写真閲覧の全件許可・限定許可・拒否と、写真追加の許可・拒否、共有先での再生、原本の保持を確認します。[30枚の評価](../specifications/verification.md#被写体と経路)は見本と分け、集計結果だけを記録します。
 
 チームID、端末識別子、署名ファイルをコミットしないでください。CIは署名なしのビルドまで実行します。ストアへの配布や価格の設定は行いません。
 
@@ -115,7 +115,7 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 `make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
 `make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` から検査の開始・終了時刻に収まる直近50件をまとめます。期間や履歴を確認できなければ、検査結果だけを出力します。複数のテストを含む場合は、失敗した操作の時刻と照合してください。
 
-1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。例えば写真の差し替えでは `photoStarted` から `terrainReady`、`replacementRequested` と進み、`cancelled`、`saveFailed`、または `saved` と `committed` に至ります。
+1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。写真を開く操作は `photoStarted` から始まり、保存が終わると `saved` と `committed` が続きます。輪郭を調べた場合は `terrainReady`、読み込めない記録の置き換えを確認した場合は `recoveryRequested` が残ります。取り消しや失敗は `cancelled`、`photoFailed`、`saveFailed` で確認できます。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
 3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの名前です。見本の `seed` は64ビット整数のまま扱います。
 4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。

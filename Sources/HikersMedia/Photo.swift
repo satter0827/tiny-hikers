@@ -25,7 +25,15 @@ public struct Photo: Sendable {
         }
     }
 
+    package static func openFile(_ data: Data) async throws -> (Photo, String) {
+        (try await load(data), "file/" + WorldStore.digest(data))
+    }
+
     public static func load(_ data: Data) async throws -> Photo {
+        try await analyze(decode(data))
+    }
+
+    package static func decode(_ data: Data) async throws -> CGImage {
         try Task.checkCancellation()
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -48,6 +56,11 @@ public struct Photo: Sendable {
         guard let image = c.makeImage() else { throw MediaError.photo }
         try Task.checkCancellation()
         Trace.current?.record(.decoded)
+        return image
+    }
+
+    package static func analyze(_ image: CGImage) async throws -> Photo {
+        try Task.checkCancellation()
         let subjects = detect(image)
         try Task.checkCancellation()
         return Photo(image: image, subjects: subjects)
