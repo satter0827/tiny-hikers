@@ -139,7 +139,7 @@ class VerificationTest < Minitest::Test
   def test_device_keeps_debug_build
     assert run_device("device"), @output
     assert_includes File.read("#{@root}/args"), "-configuration Debug"
-    assert_includes File.read("#{@root}/device-commands"), "build/ios/Build/Products/Debug-iphoneos/"
+    assert_includes File.read("#{@root}/device-commands"), ".build/derived/device/Build/Products/Debug-iphoneos/"
   end
 
   def published_candidate
@@ -170,7 +170,7 @@ class VerificationTest < Minitest::Test
     assert run_device("device-release", "SIGNATURE" => "stale"), @output
     builds = File.readlines("#{@root}/builds")
     assert_equal 2, builds.length
-    assert_includes builds.last, "-derivedDataPath build/device-release"
+    assert_includes builds.last, "-derivedDataPath .build/derived/device-release"
     assert_includes builds.last, " clean build"
     assert_equal 2, File.readlines("#{@root}/device-commands").length
   end
@@ -201,7 +201,7 @@ class VerificationTest < Minitest::Test
     assert_includes args, "-allowProvisioningUpdates"
     refute_includes args, "CODE_SIGNING_ALLOWED=NO"
     commands = File.readlines("#{@root}/device-commands", chomp: true)
-    assert_equal ["devicectl device install app --device test-phone build/device-release/Build/Products/Release-iphoneos/TinyHikers.app",
+    assert_equal ["devicectl device install app --device test-phone .build/derived/device-release/Build/Products/Release-iphoneos/TinyHikers.app",
                   "devicectl device process launch --device test-phone com.satter0827.TinyHikers"], commands
   end
 
@@ -224,7 +224,7 @@ class VerificationTest < Minitest::Test
     expired = event.merge(time: (Time.now.to_i - 8 * 86_400) * 1000, sequence: 0)
     extra = event.merge(path: "secret.jpg", details: event[:details].merge(original: "secret.png"))
     assert diagnose_mac([expired, extra].map { |item| JSON.generate(item) + "\n" }.join), @output
-    report = "#{@root}/local/diagnostics/mac"
+    report = Dir["#{@root}/.build/runs/*/diagnostics/mac.json"].fetch(0).delete_suffix(".json")
     rows = JSON.parse(File.read("#{report}.json"))
     assert_equal [1], rows.map { |e| e.fetch("sequence") }
     assert_equal 2**64 - 1, rows.first.fetch("details").fetch("seed")
@@ -239,24 +239,28 @@ class VerificationTest < Minitest::Test
     assert diagnose_mac("secret.jpg\n" + valid), @output
     refute_includes @output, "secret"
     assert_includes @output, "sample"
+    previous = Dir["#{@root}/.build/runs/*/diagnostics/mac.*"]
     refute diagnose_mac("")
-    %w[txt json].each { |ext| refute File.exist?("#{@root}/local/diagnostics/mac.#{ext}") }
+    assert_equal previous, Dir["#{@root}/.build/runs/*/diagnostics/mac.*"]
+    refute_includes @output, "sample"
   end
 
-  def test_diagnostics_match_the_result_even_when_the_shared_link_is_newer
-    base = "#{@root}/build/ios/Logs/Test/selected"
+  def test_diagnostics_only_use_the_specified_run
+    @env["RUN_ID"] = "20260101-120000-aabbccddee"
+    base = "#{@root}/.build/runs/#{@env["RUN_ID"]}/ui"
     FileUtils.mkdir_p("#{base}.xcresult")
     FileUtils.touch("#{base}.xcresult/Info.plist")
     event = diagnostic_event
     start = event.fetch(:time) / 1000.0
     summary = { result: "Passed", testFailures: [], startTime: start, finishTime: start + 30 }
     File.write("#{@root}/results", JSON.generate(summary))
-    File.write("#{@root}/build/ui-events.jsonl", "unrelated\n")
+    FileUtils.mkdir_p("#{@root}/.build/runs/other")
+    File.write("#{@root}/.build/runs/other/unit.log", "unrelated failure\n")
     diagnose = File.expand_path("diagnose.rb", __dir__)
     report = lambda do
       output, status = Open3.capture2e(@env, RbConfig.ruby, diagnose, "test", chdir: @root)
       assert status.success?, output
-      JSON.parse(File.read("#{@root}/local/diagnostics/test.json"))
+      JSON.parse(File.read("#{File.dirname(base)}/diagnostics/test.json"))
     end
     refute report.call.key?("events")
     # An app launch also restores the previous session, possibly from a different test run.
@@ -274,13 +278,14 @@ class VerificationTest < Minitest::Test
     FileUtils.mkdir_p(File.dirname(history))
     assert_equal 65, run_sim("RESULT" => "65", "HISTORY" => history), @output
     assert_equal ["one"], File.readlines("#{@root}/stopped", chomp: true)
-    assert_equal "{}\n", File.read("#{@root}/build/ui-events.jsonl")
-    assert_equal 0o600, File.stat("#{@root}/build/ui-events.jsonl").mode & 0o777
+    trace = Dir["#{@root}/.build/runs/*/ui.jsonl"].fetch(0)
+    assert_equal "{}\n", File.read(trace)
+    assert_equal 0o600, File.stat(trace).mode & 0o777
     FileUtils.touch(history, mtime: Time.at(0))
     FileUtils.touch("#{@root}/one")
     assert_equal 0, run_sim, @output
     assert File.exist?("#{@root}/one")
-    assert_equal 1, Dir["#{@root}/build/ios/Logs/Test/*.jsonl"].length
+    assert_equal 1, Dir["#{@root}/.build/runs/*/ui.jsonl"].length
   end
 
   def interrupt_after_start(command, env, signal)
@@ -320,13 +325,13 @@ class VerificationTest < Minitest::Test
   end
 
   def test_preview_interrupt
-    executable("build/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
+    executable(".build/products/debug/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
     check = executable("check", 'echo "$PREVIEW_PID $$" > ready; exec sleep 30')
     interrupt_after_start([RbConfig.ruby, PREVIEW], { "PREVIEW_CHECK" => check }, "INT")
   end
 
   def test_preview_lifetime
-    executable("build/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
+    executable(".build/products/debug/フォトコトコ.app/Contents/MacOS/TinyHikersPreview", 'exec sleep 30')
     check = executable("check", 'echo "$PREVIEW_PID" > child; kill -0 "$PREVIEW_PID"; exit "$RESULT"')
     %w[0 7].each do |expected|
       env = @env.merge("PREVIEW_CHECK" => check, "RESULT" => expected)

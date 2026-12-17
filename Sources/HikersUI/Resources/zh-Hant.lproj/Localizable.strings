@@ -128,5 +128,7 @@
 "report.deleted" = "已刪除記錄。";
 "report.error" = "無法刪除記錄，請再試一次。";
 "action.jump" = "讓%@跳起來";
-"error.restore" = "無法開啟遊樂場。請解鎖裝置後再試一次。";
+"error.restore" = "無法開啟遊樂場。請稍後重新開啟 App。";
 "report.clear" = "刪除";
+"help.privacy" = "隱私權政策";
+"help.contact" = "聯絡我們";

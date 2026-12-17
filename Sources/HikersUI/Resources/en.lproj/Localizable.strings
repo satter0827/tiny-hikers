@@ -128,5 +128,7 @@
 "report.deleted" = "Record deleted.";
 "report.error" = "Couldn’t delete the record. Try again.";
 "action.jump" = "Make %@ jump";
-"error.restore" = "The playground is unavailable. Unlock your device and try again.";
+"error.restore" = "Could not open your playground. Try reopening the app in a moment.";
 "report.clear" = "Delete";
+"help.privacy" = "Privacy Policy";
+"help.contact" = "Contact Support";

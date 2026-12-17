@@ -10,6 +10,26 @@ private struct DiagnosticReport: Transferable {
     }
 }
 
+struct Publication: Decodable {
+    let privacyURL: String
+    let supportURL: String
+    let contactEmail: String
+
+    static let current: Self? = {
+        guard let url = Bundle.module.url(forResource: "Publication", withExtension: "json"),
+            let data = try? Data(contentsOf: url)
+        else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }()
+
+    func link(_ path: KeyPath<Self, String>) -> URL? {
+        guard let url = URL(string: self[keyPath: path]), url.scheme == "https",
+            url.host != nil, url.user == nil, url.password == nil
+        else { return nil }
+        return url
+    }
+}
+
 struct DiagnosticPanel: View {
     let diagnostics: Diagnostics
     @Environment(\.dismiss) private var dismiss
@@ -28,9 +48,16 @@ struct DiagnosticPanel: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(playText("report.details"))
                     Text(playText("report.privacy")).foregroundStyle(.secondary)
+                    if let info = Publication.current {
+                        if let policy = info.link(\.privacyURL) {
+                            Link(playText("help.privacy"), destination: policy)
+                        }
+                        if let support = info.link(\.supportURL) {
+                            Link(playText("help.contact"), destination: support)
+                        }
+                    }
                     if deleted {
                         Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
-
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
