@@ -7,9 +7,19 @@ package struct BridgeChoice: Sendable {
 }
 
 extension Simulation {
+    func overlapsBridge(_ span: Ridge) -> Bool {
+        actors.contains { actor in
+            guard let deck = actor.span else { return false }
+            // The original deck in a sample can extend further onto both banks.
+            let left = max(deck.left, span.left), right = min(deck.right, span.right)
+            guard right - left >= min(deck.width, span.width) / 2 else { return false }
+            let x = (left + right) / 2
+            return abs(deck.at(x).y - span.at(x).y) < Kind.red.height
+        }
+    }
+
     package func bridges(in view: CGRect) -> [BridgeChoice] {
         var choices: [BridgeChoice] = []
-        let decks = actors.compactMap(\.span)
         for (i, left) in paths.enumerated() {
             for (j, right) in paths.enumerated() where right.left > left.right {
                 // Seat the planks on both banks, including gaps shorter than the minimum deck.
@@ -17,14 +27,8 @@ extension Simulation {
                 let inset = max(8, (Terrain.minimumSpan - gap) / 2 + 1)
                 let a = left.at(left.right - inset), b = right.at(right.left + inset)
                 guard view.contains(a), view.contains(b),
-                    let span = Terrain.bridge(a, b, height: size.height)
-                else { continue }
-                let mid = (left.right + right.left) / 2
-                guard
-                    !decks.contains(where: {
-                        $0.left <= left.right && $0.right >= right.left
-                            && abs($0.at(mid).y - span.at(mid).y) < Kind.red.height
-                    })
+                    let span = Terrain.bridge(a, b, height: size.height),
+                    span.points.allSatisfy(view.contains), !overlapsBridge(span)
                 else { continue }
                 // Don't skip a nearer bank on the same level.
                 guard

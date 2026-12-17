@@ -26,7 +26,8 @@ public enum Peril: Codable, Equatable, Sendable {
 
     func remapping(_ retained: [Int?]) -> Peril? {
         func remap(_ g: Ground) -> Ground? {
-            retained[g.index].map { Ground(index: $0, point: g.point) }
+            guard retained.indices.contains(g.index) else { return nil }
+            return retained[g.index].map { Ground(index: $0, point: g.point) }
         }
         switch self {
         case .balancing(let g, let t): return remap(g).map { .balancing($0, t) }
@@ -81,9 +82,10 @@ extension Actor {
 
 extension Simulation {
     /// Only an actual near miss can catch a ledge. Normal walking stays on the path.
-    mutating func catchEdge(_ a: inout Actor, from old: CGPoint) {
-        guard a.kind.person, a.cooldown <= 0, a.velocity.y > 0, a.velocity.y < 490, abs(a.velocity.x) < 210
-        else { return }
+    func catchableLedge(_ a: Actor, from old: CGPoint) -> Ground? {
+        guard a.kind.person, exits[a.id] == nil, a.cooldown <= 0, a.velocity.y > 0,
+            a.velocity.y < 490, abs(a.velocity.x) < 210
+        else { return nil }
         for (i, path) in paths.enumerated() {
             let right = a.position.x > path.right
             guard right || a.position.x < path.left else { continue }
@@ -92,13 +94,9 @@ extension Simulation {
                 edge.y + Kind.red.height < size.height,
                 shadow(below: a.position).map({ $0.y - edge.y > Kind.red.height }) ?? true
             else { continue }
-            let foot = Ground(index: i, point: edge)
-            a.facing = right ? -1 : 1
-            a.position = edge; a.velocity = .zero; a.angle = 0
-            a.peril = .balancing(foot, Int(18 + random() * 30))
-            a.goal = nil; a.target = nil
-            return
+            return Ground(index: i, point: edge)
         }
+        return nil
     }
 
     mutating func disappear(_ a: inout Actor) {
@@ -172,18 +170,14 @@ extension Simulation {
         case .absent(let remaining):
             if remaining > 1 { a.peril = .absent(remaining - 1) } else { planReturn(&a) }
         case .returning(var trip):
-            if let id = trip.host,
-                !actors.contains(where: {
-                    $0.id == id && $0.settled && $0.position.distance(to: trip.end.point) < 45
-                })
-            {
-                beginReturn(&a, style: .climb, end: trip.end, start: a.position, frames: 42)
-                return
-            }
-            if trip.style == .rescue, let helper = actors.first(where: { $0.id == trip.host }),
-                let index = helper.floor
-            {
-                trip.end = Ground(index: index, point: helper.position)
+            if let id = trip.host {
+                guard let host = actors.first(where: { $0.id == id }), let site = returnSite(host),
+                    site.point.distance(to: trip.end.point) < 45
+                else {
+                    beginReturn(&a, style: .climb, end: trip.end, start: a.position, frames: 42)
+                    return
+                }
+                if trip.style == .rescue { trip.end = site }
             }
             trip.elapsed += 1
             let t = min(1, trip.progress)
@@ -272,11 +266,17 @@ extension Simulation {
         return best
     }
 
+    // A return must survive lifting a bridge or editing the photo's paths.
+    private func returnSite(_ actor: Actor) -> Ground? {
+        guard actor.settled, let floor = actor.floor, paths.indices.contains(floor) else { return nil }
+        return Ground(index: floor, point: actor.position)
+    }
+
     private mutating func planReturn(_ a: inout Actor) {
         var choices: [ReturnStyle] = [.chute, .chute, .climb, .balloons, .rebound]
-        let tent = actors.first { $0.kind == .tent && $0.settled && $0.floor! < paths.count }
+        let tent = actors.first { $0.kind == .tent && returnSite($0) != nil }
         let helper = actors.firstIndex {
-            $0.kind.person && $0.settled && $0.floor! < paths.count && $0.wait < 1
+            $0.kind.person && $0.wait < 1 && returnSite($0) != nil
         }
         if tent != nil { choices += [.tent, .tent, .tent] }
         if helper != nil { choices += [.rescue, .rescue] }

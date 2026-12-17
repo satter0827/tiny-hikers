@@ -1,6 +1,13 @@
 import Foundation
 import CoreGraphics
 
+extension Actor {
+    mutating func advanceContactTimers() {
+        cooldown = max(0, cooldown - Simulation.dt)
+        grace = max(0, grace - Simulation.dt)
+    }
+}
+
 extension Simulation {
     public mutating func step() {
         tick += 1; sounds = takePendingSounds(); departed = nil
@@ -16,8 +23,7 @@ extension Simulation {
         var gone: [Int] = []
         for i in actors.indices {
             actors[i].effect = max(0, actors[i].effect - Self.dt)
-            actors[i].cooldown = max(0, actors[i].cooldown - Self.dt)
-            actors[i].grace = max(0, actors[i].grace - Self.dt)
+            actors[i].advanceContactTimers()
             actors[i].contactDelay = max(0, actors[i].contactDelay - Self.dt)
             if actors[i].kind.person && actors[i].action != .dangling {
                 actors[i].personality.mood *= 0.995
@@ -47,7 +53,7 @@ extension Simulation {
                 if a.position.y - a.kind.height > size.height {
                     invalidateFlight(a.id)
                     if a.kind.person { disappear(&a) } else { gone.append(a.id) }
-                } else if exits[a.id]?.crossed(by: a) == true {
+                } else if exits[a.id]?.crossed(by: a, at: a.position.x) == true {
                     gone.append(a.id)
                 }
             }
@@ -170,8 +176,12 @@ extension Simulation {
                     }
                 }
             }
-        } else if exits[a.id] == nil {
-            catchEdge(&a, from: old)
+        } else if let edge = catchableLedge(a, from: old) {
+            invalidateFlight(a.id)
+            a.facing = a.position.x > edge.point.x ? -1 : 1
+            a.position = edge.point; a.velocity = .zero; a.angle = 0
+            a.peril = .balancing(edge, Int(18 + random() * 30))
+            a.goal = nil; a.target = nil
         }
     }
 

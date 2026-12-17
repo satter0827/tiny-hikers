@@ -351,10 +351,12 @@ func fallingOntoTheFirstSurface(kind: Kind) throws {
     #expect(g.actors == resumed.actors && resumed.actors.last!.visible)
 }
 
-@Test func randomInputNeverStrandsOrDuplicatesAnActor() throws {
+@Test(arguments: [UInt64(13), 29, 47]) func randomInputNeverStrandsOrDuplicatesAnActor(_ inputSeed: UInt64)
+    throws
+{
     for sample in Backdrop.allCases {
         var g = Simulation(sample: sample, seed: 28)
-        var seed: UInt64 = 13
+        var seed = inputSeed
         func index(_ count: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1
             return Int(seed >> 32) % count

@@ -292,7 +292,7 @@ public struct HikersView: View {
                     .background(ink)
                     .frame(maxWidth: .infinity, alignment: margin == nil ? .center : .trailing)
                 } else if !studio.onFrame {
-                    if let deleted = studio.deleted, studio.game.canAdd(deleted.kind),
+                    if let deleted = studio.deleted, studio.game.canRestore(deleted),
                         studio.game.grabbed == nil
                     {
                         Button {
