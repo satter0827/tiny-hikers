@@ -8,6 +8,14 @@ import XCTest
         button.tap()
     }
 
+    private func openPhotoFromFrame(
+        in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        // The touch surface over the frame also handles the hikers. Tap inside the photo area.
+        app.buttons["photos"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 8), file: file, line: line)
+    }
+
     private func assertStage(
         _ expected: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -111,8 +119,7 @@ import XCTest
         center.press(
             forDuration: 0.15, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
         XCTAssertEqual(frame.label, "写真を選んで遊ぶ")
-        center.tap()
-        XCTAssertTrue(captureButton.waitForExistence(timeout: 8))
+        openPhotoFromFrame(in: app)
         XCTAssertEqual(frame.label, "写真")
         XCTAssertEqual(app.buttons["team"].label, "こびと")
         XCTAssertEqual(app.buttons["tools"].label, "遊び道具")
@@ -160,7 +167,7 @@ import XCTest
 
     func testReturnToPersonalPhotoFromSample() {
         let app = launch(isolated: true)
-        tap("photos", in: app)
+        openPhotoFromFrame(in: app)
         tap("tools", in: app)
         tap("add-tent", in: app)
         tap("tools", in: app)
@@ -215,7 +222,7 @@ import XCTest
 
     func testPagingWhilePausedAndPrivateReport() {
         let app = launch(isolated: true)
-        tap("photos", in: app)
+        openPhotoFromFrame(in: app)
         let pauseFrame = app.buttons["toggle-pause"].frame
         tap("toggle-pause", in: app)
         XCTAssertEqual(app.buttons["resume"].frame, pauseFrame)
