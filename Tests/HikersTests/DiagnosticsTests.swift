@@ -440,3 +440,41 @@ private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
     try await history.clear()
     #expect(try await history.sharedReport() == Data("[]".utf8))
 }
+
+@Test func futureDatedHistoryIsNotRestoredOrShared() async throws {
+    let folder = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let previous = Diagnostics(directory: folder, now: { now.addingTimeInterval(86400) })
+    Trace(previous).record(.launch)
+    #expect(await previous.entries().count == 1)
+    let current = Diagnostics(directory: folder, now: { now })
+    #expect(await current.entries().isEmpty)
+    #expect(try await current.sharedReport() == Data("[]".utf8))
+}
+
+@Test func diagnosticCommandAcceptsExactlyTheAppCategories() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appending(path: "scripts/diagnostic-values.json"))
+    let categories = try JSONDecoder().decode([String: [String]].self, from: data)
+    let expected = [
+        "event": Event.allCases.map(\.rawValue), "reason": Reason.allCases.map(\.rawValue),
+        "level": Severity.allCases.map(\.rawValue), "domain": FailureDomain.allCases.map(\.rawValue),
+        "platform": Entry.Platform.allCases.map(\.rawValue), "kind": Kind.allCases.map(\.rawValue),
+        "action": Action.allCases.map(\.rawValue), "returnStyle": ReturnStyle.allCases.map(\.rawValue),
+        "sample": Backdrop.allCases.map(\.rawValue),
+    ]
+    #expect(categories == expected)
+}
+
+@Test func restoringAtTheSameInstantPreservesTimestampPrecision() async throws {
+    let folder = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let instant = Date(timeIntervalSinceReferenceDate: 820_000_000.000005)
+    let previous = Diagnostics(directory: folder, now: { instant })
+    Trace(previous).record(.launch)
+    #expect(await previous.entries().count == 1)
+    let current = Diagnostics(directory: folder, now: { instant })
+    #expect(await current.entries().count == 1)
+}

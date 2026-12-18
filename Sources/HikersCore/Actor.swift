@@ -19,7 +19,7 @@ public enum Kind: String, CaseIterable, Codable, Sendable {
         }
     }
 }
-public enum Action: String, Codable, Sendable {
+public enum Action: String, Codable, Sendable, CaseIterable {
     case idle, walk, air, sleep, snack, wave, dangling
 }
 
