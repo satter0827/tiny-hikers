@@ -86,6 +86,7 @@ extension PhotoLibrary: PhotoSource {}
         var hidden = false
         if let id = studio.asset, !accessible(id) {
             if loading { cancelTask() }
+            if case .rendering = activity, !studio.sampling { cancelTask() }
             do { try studio.checkpoint(.phase) } catch { message = playText.feedback(.saveError) }
             studio.hideUnavailablePhoto()
             hidden = true
@@ -247,6 +248,8 @@ extension PhotoLibrary: PhotoSource {}
 
     func export(_ kind: Output, share: Bool, reduceMotion: Bool, audible: Bool) {
         guard studio.reviewing, !busy, let image = studio.world.image else { return }
+        // A sample may have a library photo as its return destination.
+        let asset = studio.world.state.asset
         studio.playing = false
         let renderer = SceneRenderer(image, reduceMotion: reduceMotion)
         let frames = studio.clip
@@ -261,6 +264,7 @@ extension PhotoLibrary: PhotoSource {}
             var stage = Reason.directory
             defer { finish() }
             do {
+                try checkExportPermission(for: asset)
                 let item = try Delivery(kind, trace: trace)
                 var handedOff = false
                 defer { if !handedOff { item.discard() } }
@@ -269,7 +273,7 @@ extension PhotoLibrary: PhotoSource {}
                     try await Export(renderer, frames: frames).write(
                         kind, to: item.url, sound: effects, frame: frame)
                 }
-                try Task.checkCancellation()
+                try checkExportPermission(for: asset)
                 if share {
                     trace.record(.sharePresented, reason: .share)
                     shared = item
@@ -298,6 +302,15 @@ extension PhotoLibrary: PhotoSource {}
                 if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
                 if !Task.isCancelled { message = share ? playText("error.export") : playText("error.save") }
             }
+        }
+    }
+
+    private func checkExportPermission(for asset: String?) throws {
+        try Task.checkCancellation()
+        // A PhotoKit change notification may still be queued when encoding finishes.
+        if let asset, !accessible(asset) {
+            refreshLibrary()
+            throw CancellationError()
         }
     }
 

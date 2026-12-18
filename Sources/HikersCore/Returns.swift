@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-public enum ReturnStyle: String, Codable, Sendable {
+public enum ReturnStyle: String, Codable, Sendable, CaseIterable {
     case chute, climb, balloons, tent, rescue, rebound
 }
 

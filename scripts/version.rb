@@ -55,13 +55,14 @@ class Version
     git("fetch", "origin", "develop")
     base = git("rev-parse", "origin/develop")
     previous = at(base)
-    requested = ENV["VERSION"]
+    local = parse(File.read(FILE)) if File.file?(FILE)
+    requested = ENV["VERSION"] || local&.name
     candidate = previous ? previous.next_build(requested) : new(requested || START, 1)
     validate_change(previous, candidate)
     branch = git("branch", "--show-current")
     abort "作業ブランチを選んでください。" if branch.empty? || branch == "main" || branch.start_with?("release/")
     abort "最新の develop を作業の起点にしてください。" unless git("merge-base", "HEAD", base) == base
-    if File.file?(FILE) && File.read(FILE) == candidate.config
+    if local&.config == candidate.config
       puts "準備済み #{candidate.name} (#{candidate.build})"
       return
     end

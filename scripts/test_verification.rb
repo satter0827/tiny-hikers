@@ -234,6 +234,20 @@ class VerificationTest < Minitest::Test
     %w[version=1.0 build=5 platform=mac os=15.2.1].each { |field| assert_includes timeline, field }
   end
 
+  def test_diagnostics_reject_free_text_in_categorical_fields
+    valid = diagnostic_event
+    invalid = %i[event level platform reason domain].map { |key| valid.merge(key => "PrivateText") }
+    invalid += %i[kind action sample trigger returnStyle].map do |key|
+      valid.merge(details: { key => "PrivateText" })
+    end
+    invalid << valid.merge(event: true)
+    lines = [valid, *invalid].map { |row| JSON.generate(row) }
+    assert diagnose_mac(lines.join("\n")), @output
+    report = Dir["#{@root}/.build/runs/*/diagnostics/mac.json"].fetch(0)
+    assert_equal [JSON.parse(JSON.generate(valid))], JSON.parse(File.read(report))
+    refute_includes @output, "PrivateText"
+  end
+
   def test_diagnostics_preserve_valid_records_and_do_not_reuse_old_reports
     valid = JSON.generate(diagnostic_event)
     assert diagnose_mac("secret.jpg\n" + valid), @output
