@@ -83,7 +83,7 @@ end
 FIELDS = %w[time version build platform os session sequence operation elapsedMs level event reason domain code].freeze
 DETAILS = %w[tick actor kind related previousFloor floor action count sound share sample seed trigger delayMs returnStyle].freeze
 UUID = /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i
-TOKEN = /\A[a-zA-Z]{1,40}\z/
+CATEGORIES = JSON.parse(File.read(File.join(__dir__, "diagnostic-values.json"))).freeze
 
 def parse_event(line)
   raw = JSON.parse(line)
@@ -93,14 +93,15 @@ def parse_event(line)
   return unless %w[session operation].all? { |key| UUID.match?(entry[key].to_s) }
   return unless %w[version build os].all? { |key| /\A[0-9.]{1,32}\z/.match?(entry[key].to_s) }
   return unless %w[sequence elapsedMs].all? { |key| entry[key].is_a?(Integer) }
-  return unless %w[event level platform].all? { |key| TOKEN.match?(entry[key].to_s) }
+  return unless %w[event level platform].all? { |key| CATEGORIES.fetch(key).include?(entry[key]) }
   return if entry.key?("code") && !entry["code"].is_a?(Integer)
-  return unless entry.slice("reason", "domain").values.all? { |value| TOKEN.match?(value.to_s) }
+  return unless entry.slice("reason", "domain").all? { |key, value| CATEGORIES.fetch(key).include?(value) }
 
   entry["details"] = raw["details"].slice(*DETAILS)
   return unless entry["details"].all? do |key, value|
     case key
-    when "kind", "action", "sample", "trigger", "returnStyle" then TOKEN.match?(value.to_s)
+    when "trigger" then CATEGORIES.fetch("reason").include?(value)
+    when "kind", "action", "sample", "returnStyle" then CATEGORIES.fetch(key).include?(value)
     when "sound", "share" then value == true || value == false
     else value.is_a?(Integer)
     end

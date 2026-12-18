@@ -13,6 +13,7 @@ package final class Diagnostics: @unchecked Sendable {
     private var sequence = 0
     private var lines: [(date: Date, data: Data, context: Bool)] = []
     private var oldest = Date.distantFuture
+    private var newest = Date.distantPast
     private var bytes = 0
     private var written = 0
     private var scheduled = false
@@ -36,23 +37,29 @@ package final class Diagnostics: @unchecked Sendable {
         queue.async { self.loadPrevious() }
     }
 
+    private var retentionWindow: ClosedRange<Date> {
+        let end = now()
+        // The timestamp can round up slightly when it is decoded from JSON milliseconds.
+        let millisecond: TimeInterval = 0.001
+        return end.addingTimeInterval(-Self.retention)...end.addingTimeInterval(millisecond)
+    }
+
     private func loadPrevious() {
         guard let data = try? Data(contentsOf: file) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
-        let cutoff = now().addingTimeInterval(-Self.retention)
+        let window = retentionWindow
         // Only restore known fields. A partial trailing line after a crash is harmless.
-        let entries = data.suffix(limit).split(separator: 10).compactMap {
-            try? decoder.decode(Entry.self, from: Data($0))
-        }
-        for entry in entries where entry.session == entries.last?.session && entry.time >= cutoff {
-            guard
+        let entries = data.suffix(limit).split(separator: 10).compactMap { line -> Entry? in
+            guard let entry = try? decoder.decode(Entry.self, from: Data(line)),
+                window.contains(entry.time),
                 [entry.version, entry.build, entry.os].allSatisfy({
-                    $0.count <= 32 && $0.allSatisfy { "0123456789.".contains($0) }
+                    (1...32).contains($0.count) && $0.allSatisfy { "0123456789.".contains($0) }
                 })
-            else { continue }
-            add(entry)
+            else { return nil }
+            return entry
         }
+        for entry in entries where entry.session == entries.last?.session { add(entry) }
         if lines.isEmpty { try? FileManager.default.removeItem(at: file) } else { persist() }
     }
 
@@ -94,25 +101,28 @@ package final class Diagnostics: @unchecked Sendable {
         data.append(10)
         bytes += data.count
         oldest = min(oldest, entry.time)
+        newest = max(newest, entry.time)
         lines.append((entry.time, data, entry.isContext))
         prune()
     }
 
     private func prune() {
-        let cutoff = now().addingTimeInterval(-Self.retention)
-        guard bytes > limit || oldest < cutoff else { return }
+        let window = retentionWindow
+        guard bytes > limit || oldest < window.lowerBound || newest > window.upperBound else { return }
         // Keep the recent tail, then older context. Leave room for the next batch.
         let compact = bytes > limit
         let target = compact ? limit * 4 / 5 : limit
         let recent = compact ? limit * 3 / 5 : limit
         bytes = 0
         oldest = .distantFuture
+        newest = .distantPast
         lines = lines.reversed().filter { line in
-            guard line.date >= cutoff, bytes + line.data.count <= target,
+            guard window.contains(line.date), bytes + line.data.count <= target,
                 bytes < recent || line.context
             else { return false }
             bytes += line.data.count
             oldest = min(oldest, line.date)
+            newest = max(newest, line.date)
             return true
         }.reversed()
         written = 0
@@ -164,7 +174,8 @@ package final class Diagnostics: @unchecked Sendable {
                     if FileManager.default.fileExists(atPath: file.path) {
                         try FileManager.default.removeItem(at: file)
                     }
-                    lines.removeAll(); oldest = .distantFuture; bytes = 0; written = 0; lastFailure = nil
+                    lines.removeAll(); oldest = .distantFuture; newest = .distantPast
+                    bytes = 0; written = 0; lastFailure = nil
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }

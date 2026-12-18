@@ -1,0 +1,42 @@
+{
+  "event": [
+    "launch", "active", "inactive", "background", "disappeared", "slowUpdate", "updatesResumed",
+    "restoreStarted", "restoreMissing", "restoreFailed", "restored", "checkpoint", "saveFailed",
+    "saveRecovered", "saved", "cleanupFailed", "resetFailed", "frameOpened", "sampleClosed",
+    "photoStarted", "decoded", "visionFallback", "visionResult", "terrainReady", "photoFailed",
+    "cancelled", "exportStarted", "exportStep", "encoded", "delivered", "exportFailed", "sharePresented",
+    "shareDismissed", "recoveryRequested", "sample", "edit", "committed", "captured", "grab", "release",
+    "tap", "call", "added", "removed", "undone", "rejected", "supportChanged", "bridgeDetached",
+    "bounced", "landed", "fell", "returnStarted", "returned", "pickedUp", "invalidState"
+  ],
+  "reason": [
+    "manifestRead", "manifestDecode", "layout", "validation", "imageRead", "dimensions", "directory",
+    "backup", "imageEncode", "imageWrite", "manifestEncode", "manifestWrite", "cleanup", "timer", "phase",
+    "world", "actors", "edit", "exit", "menu", "processing", "dialog", "picker", "file", "decode",
+    "vision", "noSubject", "invalidMask", "mask", "manual", "automatic", "photo", "video", "render",
+    "effects", "mux", "finalize", "permission", "original", "save", "share", "limit", "bridgeSpan",
+    "placement", "gather", "missingActor", "bridgeRemoved", "bridgeMoved", "renumbered", "unrelatedRider",
+    "invalidFloor", "impact", "outOfBounds", "jump", "contact", "interrupted"
+  ],
+  "level": [
+    "debug", "info", "notice", "error", "fault"
+  ],
+  "domain": [
+    "cocoa", "posix", "av", "vision", "photos", "decoding", "other"
+  ],
+  "platform": [
+    "mac", "iPhone", "simulator"
+  ],
+  "kind": [
+    "red", "yellow", "green", "rice", "tent", "ball", "spring", "bridge", "seesaw", "rope", "balloon"
+  ],
+  "action": [
+    "idle", "walk", "air", "sleep", "snack", "wave", "dangling"
+  ],
+  "returnStyle": [
+    "chute", "climb", "balloons", "tent", "rescue", "rebound"
+  ],
+  "sample": [
+    "Cat", "Flan", "Dogs"
+  ]
+}

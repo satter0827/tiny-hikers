@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "fileutils"
 require_relative "distribution"
 require "tmpdir"
 
@@ -54,7 +55,45 @@ class ReleaseTest < Minitest::Test
         result, status = Open3.capture2e({ "VERSION" => nil }, RbConfig.ruby, command, "prepare")
         assert status.success?, result
         assert_equal Version.new("1.0.0", 2).config, File.read(Version::FILE)
+        Version.git("add", Version::FILE)
+        Version.git("commit", "-m", "Second")
+        Version.git("switch", "develop")
+        Version.git("merge", "--ff-only", "chore/prepare-1.0.0-2")
+        ["1.1.0", nil].each do |request|
+          result, status = Open3.capture2e({ "VERSION" => request }, RbConfig.ruby, command, "prepare")
+          assert status.success?, result
+          assert_equal Version.new("1.1.0", 3).config, File.read(Version::FILE)
+        end
       end
+    end
+  end
+
+  def test_packaged_resources_cannot_include_development_files
+    Dir.mktmpdir do |dir|
+      app = File.join(dir, "Test.app")
+      contents = File.join(app, "Contents")
+      FileUtils.mkdir_p(File.join(contents, "MacOS"))
+      app_version = Version.parse(File.read(Version::FILE))
+      File.write(File.join(contents, "Info.plist"), <<~PLIST)
+        <plist version="1.0"><dict>
+        <key>CFBundleExecutable</key><string>Preview</string>
+        <key>CFBundleVersion</key><string>#{app_version.build}</string>
+        <key>CFBundleShortVersionString</key><string>#{app_version.name}</string>
+        </dict></plist>
+      PLIST
+      binary = File.join(contents, "MacOS", "Preview")
+      File.write(binary, "preview")
+      File.chmod(0o700, binary)
+      check = -> { Open3.capture2e("sh", "scripts/check-package.sh", app).last.success? }
+      assert check.call
+      %w[.env .env.local local.key trace.LOG events.jsonl].each do |name|
+        path = File.join(contents, name)
+        File.write(path, "fixture")
+        refute check.call, name
+        File.delete(path)
+      end
+      File.binwrite(binary, "preview\0-volatile-world")
+      refute check.call
     end
   end
 
@@ -62,7 +101,8 @@ class ReleaseTest < Minitest::Test
     assert_equal 3, Distribution.missing({}).size
     assert_equal 3, Distribution.missing("privacyURL" => "https://example.com/privacy",
                                           "supportURL" => "http://localhost", "contactEmail" => "a@x.test").size
-    %w[https://secret@support.apple.com https://127.0.0.1 https://a..b https://localhost.
+    %w[https://support.apple.com:0 https://support.apple.com:65536
+       https://secret@support.apple.com https://127.0.0.1 https://a..b https://localhost.
        https://site.example.com https://help.internal].each do |url|
       refute Distribution.public_page?(url)
     end

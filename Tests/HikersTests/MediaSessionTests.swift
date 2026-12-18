@@ -97,3 +97,42 @@ import Testing
     #expect(!FileManager.default.fileExists(atPath: item.url.path))
     session.endSharing(item, false)
 }
+
+@MainActor @Test func revocationStopsPendingPersonalExportsButNotSamples() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let photos = TestPhotos()
+    let session = MediaSession(store: nil, diagnostics: Diagnostics(directory: folder), library: photos)
+    let studio = session.studio
+    for sample in [false, true] {
+        photos.allowed.insert("A")
+        studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, asset: "A")
+        if sample { studio.choose(.dogs) }
+        studio.capture()
+        session.export(.photo, share: true, reduceMotion: true, audible: false)
+        let pending = try #require(session.task)
+        photos.allowed.remove("A")
+        #expect(session.refreshLibrary())
+        await pending.value
+        #expect(!session.containsPersonalImage)
+        #expect((session.shared != nil) == sample)
+        if let item = session.shared { session.endSharing(item, false) }
+        #expect(!session.busy)
+    }
+}
+
+@MainActor @Test func revokedPhotoCannotReachSharingBeforeChangeNotification() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let photos = TestPhotos()
+    let session = MediaSession(store: nil, diagnostics: Diagnostics(directory: folder), library: photos)
+    session.studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, asset: "A")
+    session.studio.capture()
+    session.export(.photo, share: true, reduceMotion: true, audible: false)
+    let pending = try #require(session.task)
+    photos.allowed.remove("A")
+    await pending.value
+    #expect(!session.containsPersonalImage)
+    #expect(session.shared == nil)
+    #expect(!session.busy)
+}

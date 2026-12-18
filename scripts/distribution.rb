@@ -18,7 +18,8 @@ module Distribution
 
   def public_page?(value)
     url = URI.parse(value.to_s)
-    value.to_s.start_with?("https://") && url.is_a?(URI::HTTPS) && !url.userinfo && public_host?(url.host)
+    value.to_s.start_with?("https://") && url.is_a?(URI::HTTPS) && !url.userinfo &&
+      (1..65_535).cover?(url.port) && public_host?(url.host)
   rescue URI::InvalidURIError
     false
   end

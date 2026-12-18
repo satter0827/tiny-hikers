@@ -2,7 +2,7 @@ import Foundation
 
 // Fields accepted from callers are enums, numbers and per-operation IDs only.
 // Never interpolate Error descriptions, image metadata, URLs or gesture coordinates.
-package enum Event: String, Codable, Sendable {
+package enum Event: String, Codable, Sendable, CaseIterable {
     case launch, active, inactive, background, disappeared, slowUpdate, updatesResumed
     case restoreStarted, restoreMissing, restoreFailed, restored
     case checkpoint, saveFailed, saveRecovered, saved, cleanupFailed, resetFailed, frameOpened, sampleClosed
@@ -14,7 +14,7 @@ package enum Event: String, Codable, Sendable {
         invalidState
 }
 
-package enum Reason: String, Codable, Sendable {
+package enum Reason: String, Codable, Sendable, CaseIterable {
     case manifestRead, manifestDecode, layout, validation, imageRead, dimensions
     case directory, backup, imageEncode, imageWrite, manifestEncode, manifestWrite, cleanup
     case timer, phase, world, actors, edit, exit, menu, processing, dialog
@@ -24,7 +24,7 @@ package enum Reason: String, Codable, Sendable {
     case unrelatedRider, invalidFloor, impact, outOfBounds, jump, contact, interrupted
 }
 
-package enum Severity: String, Codable, Sendable {
+package enum Severity: String, Codable, Sendable, CaseIterable {
     case debug, info, notice, error, fault
 }
 
@@ -58,7 +58,7 @@ package struct Evidence: Codable, Sendable {
     }
 }
 
-enum FailureDomain: String, Codable, Sendable {
+enum FailureDomain: String, Codable, Sendable, CaseIterable {
     case cocoa, posix, av, vision, photos, decoding, other
 
     init(_ error: Error) {
@@ -109,7 +109,7 @@ struct Entry: Codable, Sendable {
             && (0..<30).contains(time.timeIntervalSince(prior.time))
     }
 
-    enum Platform: String, Codable {
+    enum Platform: String, Codable, CaseIterable {
         case mac, iPhone, simulator
         static var current: Self {
             #if targetEnvironment(simulator)
