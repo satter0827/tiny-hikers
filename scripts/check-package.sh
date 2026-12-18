@@ -14,8 +14,9 @@ if LC_ALL=C grep -aEq 'TEST_PLAYGROUND|TEST_SKY_DATE|-volatile-world|/(Users|hom
 else
   test "$?" -eq 1 || exit 1
 fi
-unexpected=$(find "$app" -type f \( -name '*.jsonl' -o -name '*.log' -o -name 'world.json' \
-  -o -name '*.xcconfig' -o -name '*.p8' -o -name '*.p12' -o -name '*.pem' -o -name '*.profraw' \) -print)
+unexpected=$(find "$app" -type f \( -iname '*.jsonl' -o -iname '*.log' -o -iname 'world.json' \
+  -o -iname '*.xcconfig' -o -iname '*.p8' -o -iname '*.p12' -o -iname '*.pem' -o -iname '*.profraw' \
+  -o -iname '*.key' -o -iname '*.keychain*' -o -iname '.env' -o -iname '.env.*' \) -print)
 if [ -n "$unexpected" ]; then
   echo "アプリに不要な記録または開発用のファイルが含まれています。" >&2
   exit 1

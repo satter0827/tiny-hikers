@@ -2,12 +2,24 @@
 set -eu
 
 configuration=${CONFIGURATION:-release}
+case "$configuration" in debug|release) ;; *) exit 1 ;; esac
 # Native SwiftPM hard-codes the build directory into its resource accessors.
 set -- --build-system swiftbuild -c "$configuration"
 swift build "$@" --product TinyHikersPreview
 bin=$(swift build "$@" --show-bin-path)
 products=".build/products/$configuration"
-app="$products/フォトコトコ.app"
+mkdir -p "$products"
+# Build a clean bundle. Merging into yesterday's app can sign obsolete resources.
+staging=$(mktemp -d "$products/.package.XXXXXXXX")
+destination="$products/フォトコトコ.app"
+app="$staging/フォトコトコ.app"
+cleanup() {
+  if [ -d "$staging/previous.app" ] && [ ! -e "$destination" ]; then
+    mv "$staging/previous.app" "$destination" || return 1
+  fi
+  rm -rf "$staging"
+}
+trap cleanup EXIT
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/TinyHikersPreview" "$app/Contents/MacOS/TinyHikersPreview"
 mkdir -p "$app/Contents/Resources"
@@ -19,7 +31,7 @@ for folder in App/*.lproj; do
   ditto "$folder" "$app/Contents/Resources/$(basename "$folder")"
 done
 icon=App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png
-iconset="$products/AppIcon.iconset"
+iconset="$staging/AppIcon.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
   sips -Z "$size" "$icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
@@ -57,3 +69,5 @@ fi
 sh scripts/check-localizations.sh "$app/Contents/Resources"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
+if [ -e "$destination" ]; then mv "$destination" "$staging/previous.app"; fi
+mv "$app" "$destination"
