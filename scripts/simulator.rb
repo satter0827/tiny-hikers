@@ -3,12 +3,11 @@
 require "fileutils"
 require "json"
 require "open3"
-require "securerandom"
+require_relative "artifacts"
 require_relative "verification"
 
 BUNDLE = "com.satter0827.TinyHikers"
 DEFAULT_LOCK_TIMEOUT = 600
-RESULTS = "build/ios/Logs/Test"
 SIMCTL = %w[xcrun simctl].freeze
 
 def read_json(*command)
@@ -30,7 +29,7 @@ end
 def devices
   runtimes = read_json(*SIMCTL, "list", "devices", "available", "-j").fetch("devices")
   runtimes.keys.grep(/\.iOS-/).sort_by { |key| key.scan(/\d+/).map(&:to_i) }.reverse.flat_map do |key|
-    runtimes.fetch(key)
+    runtimes.fetch(key).map { |device| device.merge("runtime" => key.split(".").last) }
   end
 end
 
@@ -59,6 +58,7 @@ def with_simulator
 
     # The previous owner may have shut down the device while we waited.
     state = devices.find { |d| d["udid"] == id }&.fetch("state")
+    puts "Simulator: #{phone['name']} (#{phone['runtime']})"
     Verification.check_interrupt
     begin
       if state == "Shutdown"
@@ -103,30 +103,30 @@ def save_history(id, started, result)
   history = File.join(root.strip, "Library/Application Support", BUNDLE, "UITestDiagnostics/events.jsonl")
   return unless File.file?(history) && File.mtime(history) >= started
 
-  # Use the per-run copy for concurrent runs. The diagnostics command reads the latest copy.
   copy = result.sub(/\.xcresult\z/, ".jsonl")
   File.open(copy, "wx", 0o600) { |out| IO.copy_stream(history, out) }
-  File.link(copy, "#{copy}.tmp")
-  File.rename("#{copy}.tmp", "build/ui-events.jsonl")
 rescue SystemCallError => error
   warn "UIテストの診断履歴を保存できませんでした (#{error.class})。"
 end
 
 def simulator(args)
   tests = selected_tests
-  FileUtils.mkdir_p(RESULTS)
+  required = tests.empty? ? File.read("App/UITests/required.txt").split : tests
+  abort "必須のUIテストを1件以上指定してください。" if required.empty?
+  run = Artifacts.create
+  puts "検査結果 #{run}"
   with_simulator do |id|
-    result = File.join(RESULTS, "Test-#{Time.now.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(4)}.xcresult")
+    result = File.join(run, "ui.xcresult")
     started = Time.now
     begin
-      status = Verification.run("xcodebuild", *args, "-derivedDataPath", "build/simulators/#{id}",
+      status = Verification.run("xcodebuild", *args, "-derivedDataPath", ".build/derived/simulators/#{id}",
                                 "-destination", "platform=iOS Simulator,id=#{id}", "-parallel-testing-enabled", "NO",
                                 "-resultBundlePath", result, *tests.map { |test| "-only-testing:#{test}" }, "test")
     ensure
       save_history(id, started, result)
     end
     exit status unless status.zero?
-    check_results(result, tests)
+    check_results(result, required)
   end
   Verification.check_interrupt
 end

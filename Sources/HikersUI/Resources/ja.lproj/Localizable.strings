@@ -121,12 +121,14 @@
 "controls.hide" = "操作ボタンを隠す";
 "report.title" = "不具合を報告";
 "report.details" = "問題の原因を調べるため、今回と前回のプレイの記録をこの端末に最長7日間残します。";
-"report.privacy" = "アプリとOSのバージョン、端末の種類、時刻、操作とその結果を記録します。写真やファイル名は含みません。";
+"report.privacy" = "共有するのは、アプリのバージョンと直近の操作の順序、所要時間、結果です。写真やファイル名、位置情報は含みません。";
 "report.share" = "記録を共有";
 "report.delete" = "記録を削除";
 "report.confirm" = "これまでの記録を削除しますか？";
 "report.deleted" = "記録を削除しました。";
 "report.error" = "記録を削除できませんでした。もう一度お試しください。";
 "action.jump" = "%@をジャンプさせる";
-"report.loading" = "診断情報を準備しています…";
+"error.restore" = "遊び場を開けませんでした。しばらくしてからアプリを開き直してください。";
 "report.clear" = "削除する";
+"help.privacy" = "プライバシーポリシー";
+"help.contact" = "お問い合わせ";

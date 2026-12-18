@@ -2,7 +2,8 @@
 
 ## 前提条件
 
-文書検査にはGitとRubyを使います。Mac版にはmacOS 15以降とSwift 6、`swift-format` を含むCommand Line ToolsまたはXcodeが必要です。
+文書検査にはGitとRubyを使います。Mac版のビルドにはmacOS 15以降とSwift 6.3以降、`swift-format` を含むCommand Line ToolsまたはXcodeが必要です。
+Mac版は [Swift Build](https://docs.swift.org/main/documentation/packagemanagerdocs/swiftbuildpreview/) で構築し、写真や翻訳をアプリ内のリソースから読み込みます。古いファイルが混ざらないように毎回新しいアプリを組み立て、検査と署名に成功してから前のアプリを置き換えます。Release版では開発環境のパスが実行ファイルに残っていないことも検査します。
 iPhone版にはXcodeとiOS 18以降のSDK、UIテストにはiPhoneシミュレータを用意してください。
 
 ## 操作手順
@@ -24,6 +25,18 @@ make docs
 
 検査にはGitの管理対象と、無視されていない新規ファイルを含めます。
 写真などのローカル検証素材はGitが無視する `fixtures-private/` に置き、公開用の変更から外してください。
+
+### 作業を始める
+
+既定のブランチは `develop` です。進行中のPRと `git worktree list` を確認し、同じ処理を変更する場合は、先に取り込む変更を決めます。
+作業中のファイルを保ち、独立した作業には別のworktreeを使います。新しい作業を始める例を示します。
+
+```sh
+git fetch origin
+git switch --no-track -c feature/photo-navigation origin/develop
+```
+
+ブランチ名は機能変更に `feature/`、不具合修正に `fix/`、内部整理に `refactor/`、文書に `docs/`、設定や依存関係に `chore/` を使い、目的を英小文字とハイフンで続けます。
 
 ### 表示する言葉を変える
 
@@ -52,6 +65,8 @@ make docs
 | 特定の画面操作 | `make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testLivePlay"` |
 | すべての画面操作 | `make simulator` |
 | 実機向けの未署名ビルド | `make release` |
+| 開発中のDebug版の実機起動 | `DEVICE_ID=識別子 make device` |
+| [検証候補](release.md)の署名付きRelease版の実機起動 | `DEVICE_ID=識別子 make device-release` |
 | 文書、書式、型、単体テスト、検証手順、Mac版のReleaseビルド | `make check` |
 
 失敗した操作は修正後に同じ条件で確認します。再実行だけで成功した場合は原因未特定として記録します。
@@ -65,13 +80,14 @@ make docs
 make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testOpeningAndSamples TinyHikersUITests/LaunchTests/testPhotoSurvivesSamplesAndReset"
 ```
 
-指定したテストが実行されなかった場合は失敗します。省略すると全件を実行します。
+指定したテストが実行されなかった場合は失敗します。指定を省略した場合とCIでは、すべてのUIテストを実行します。
+全件の検査では、[必須のUIテスト](../../App/UITests/required.txt)が1件でも欠けると失敗します。必須の操作を追加したり、テスト名を変えたりしたら、この一覧も更新してください。
 端末を指定しない場合は、利用可能な最新のiOSの先頭のiPhoneを使います。
 同じMacの同じ利用者が別のworktreeで同じ端末を指定した場合は、先に始めた検証が終わるまで待ちます。
 待機上限は `SIMULATOR_LOCK_TIMEOUT` で秒単位に指定します。既定は600秒、0なら使用中にすぐ終了します。
 異なる端末は並行して検証できます。初期設定済みの端末を優先し、終了時は今回起動した端末だけを停止します。
 
-操作後の待機が長い場合は、対象のテスト結果を `build/ios/Logs/Test` から選び、診断ログを取り出します。
+操作後の待機が長い場合は、対象のテスト結果を `.build/runs/<実行ID>/ui.xcresult` から選び、診断ログを取り出します。
 
 ```sh
 xcrun xcresulttool export diagnostics --path "対象の.xcresult" --output-path "出力先の新しいディレクトリ"
@@ -86,6 +102,12 @@ xcrun xcresulttool export diagnostics --path "対象の.xcresult" --output-path 
 自動検証では `make preview-check PREVIEW_CHECK=./検査用プログラム` を使います。
 実行ファイルは環境変数 `PREVIEW_PID` で検証用アプリのプロセスIDを受け取り、画面が使える状態になったことを確認してから操作します。
 検証用アプリは保存済みの遊び場を開きません。検査の成功、失敗、中断のいずれでも、このアプリだけを終了します。
+
+### 生成物を探す
+
+SwiftPMのキャッシュと開発用の出力は `.build/` に集約します。`products/` は通常版と検証用のMacアプリ、`derived/` は署名と用途ごとに分けたXcodeの作業場所、`runs/` は実行ごとの記録です。各コマンドが表示した実行IDで結果を照合します。端末の排他制御はすべての作業場所で共有します。
+
+Macのテストでは `unit.log` と `coverage.json`、シミュレータでは `ui.xcresult` と取得できた場合に `ui.jsonl` が残ります。`make diagnose-test` は直近の検査だけを読みます。特定の実行を調べるときは `make diagnose-test RUN_ID=実行ID` を使います。アーカイブとdSYMはキャッシュを片付ける前に非公開の保管先へ移します。
 
 ### テストとカバレッジ
 
@@ -107,7 +129,7 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 | 接続した開発用iPhone | `DEVICE_ID=識別子 make diagnose-device` |
 | 単体テストとシミュレータのUI検査 | `make diagnose-test` |
 
-コマンドはGitの対象外である `local/diagnostics/` にJSONと時系列のテキストを保存します。Macや端末からの取得では直近7日分が対象です。壊れた行は内容を表示せずに除きます。
+コマンドはGitの対象外である `.build/runs/<実行ID>/diagnostics/` にJSONと時系列のテキストを保存します。Macや端末からの取得では直近7日分が対象です。壊れた行は内容を表示せずに除きます。
 取得に失敗したときは、前回の結果に `.previous` が付きます。今回の証拠として使わないでください。次の取得が成功すると前回分は消えます。調査後に不要な資料を削除してください。
 複数のシミュレータが起動中なら `SIMULATOR_ID=識別子` を指定します。UI検査は `-volatile-world` で見本だけを使い、履歴も分けます。取得するときは `UITEST=1` を付けます。
 実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
@@ -115,10 +137,12 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 `make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
 `make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` から検査の開始・終了時刻に収まる直近50件をまとめます。期間や履歴を確認できなければ、検査結果だけを出力します。複数のテストを含む場合は、失敗した操作の時刻と照合してください。
 
+共有された報告では、同じ操作番号の処理を順番に確認します。番号はその報告の中だけで有効です。以下は開発端末から取得した履歴を使う手順です。
+
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。写真を開く操作は `photoStarted` から始まり、保存が終わると `saved` と `committed` が続きます。輪郭を調べた場合は `terrainReady`、読み込めない記録の置き換えを確認した場合は `recoveryRequested` が残ります。取り消しや失敗は `cancelled`、`photoFailed`、`saveFailed` で確認できます。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
 3. ゲーム内では `details.tick` と `actor`、`related`、`previousFloor`、`floor` を照合します。`kind` はKindの名前です。見本の `seed` は64ビット整数のまま扱います。
-4. テスト失敗時は `build/unit.log` と最新の `.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
+4. テスト失敗時は `.build/runs/<実行ID>/unit.log` または同じ実行IDの `ui.xcresult` を確認し、必要ならXcodeで添付画面を開きます。実機からの報告とテスト結果の原本は公開しません。
 5. 処理が遅い場合はInstrumentsのSignpostsでRestore、Checkpoint、Photo analysis、Terrain、Encodeの区間を比較します。クラッシュは配布時のアーカイブを使ってXcode Organizerで該当箇所を確認します。
 
 容量の上限に達すると、直近の動きに加えてそれ以前の見本や操作、失敗などが優先的に残ります。連番の飛びは記録が抜けている箇所です。該当する処理がなかったとは判断できません。
@@ -137,11 +161,16 @@ git diff --cached --check
 git diff --cached
 ```
 
-ファイルの内容を確認してからコミットし、`main` 宛てのプルリクエストを作成します。変更した要件と検証結果を記載してください。
+ファイルの内容を確認してからコミットし、`develop` 宛てのプルリクエストを作成します。変更した要件、検証結果、未確認事項を記載してください。
+先行する変更が入った場合は `git fetch origin` と `git merge origin/develop` で取り込み、双方の変更が残っていることを確認して再検査します。
+最新のPRで `checks` が成功し、指摘を解消したらスカッシュマージします。取り込み後は `develop` の `post-merge` の結果を確認します。
+
+CIのXcodeは[検査設定](../../.github/workflows/checks.yml)の `DEVELOPER_DIR` で指定します。手元と結果が異なるときは、`make doctor` の出力とシミュレータの機種・OSを照合します。
+安定版への取り込みは[リリース手順](release.md)に従います。
 
 ## 期待結果
 
-同梱の写真とドット絵はSwiftPMのリソースです。Mac版は `build/フォトコトコ.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
+同梱の写真とドット絵はSwiftPMのリソースです。Mac版は `.build/products/release/フォトコトコ.app` に作成されます。起動後は[使い方](usage.md)に沿って操作します。
 アイコンの原本は [Photokotoko.png](../../App/Assets.xcassets/AppIcon.appiconset/Photokotoko.png) です。iPhone版はXcodeで取り込み、Mac版はビルド時に同じ画像からICNSを生成します。
 取得直後は `git status --short` に変更が表示されません。文書検査は `Documentation checks passed.`、検査スクリプトのテストは `Requirement checks passed.` と表示され、終了コードは `0` になります。
 

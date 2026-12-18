@@ -12,17 +12,19 @@ LOG = "docs/engineering-log"
 SPEC_SECTIONS = %w[目的 対象範囲 仕様 検証方法 関連文書].freeze
 REQUIRED = {
   "README.md" => %w[開発状況],
+  "CHANGELOG.md" => %w[未配布],
   "AGENTS.md" => %w[公開前の確認],
   "SECURITY.md" => %w[報告に含める情報],
   "docs/README.md" => %w[文書の使い分け],
   "#{SPECS}/README.md" => %w[読み方 用語 更新規則],
   "#{LOG}/README.md" => %w[記録一覧 記録の追加方法],
   "docs/guides/README.md" => %w[ガイドの対象],
+  "docs/guides/release.md" => %w[候補を作る 実機で確認する 安定版に取り込む],
   "docs/guides/development.md" => %w[前提条件 操作手順 期待結果 問題発生時の対応]
 }.merge(%w[requirements experience architecture verification lifecycle].to_h do |name|
   ["#{SPECS}/#{name}.md", SPEC_SECTIONS]
 end).freeze
-CONFIG = %w[LICENSE .github/workflows/checks.yml .github/dependabot.yml
+CONFIG = %w[LICENSE .github/workflows/checks.yml .github/workflows/device-verification.yml .github/dependabot.yml
             .github/pull_request_template.md .editorconfig .gitattributes .gitignore].freeze
 ID = /(?<![A-Za-z0-9_])(?:NFR|FR)-\d{3}(?![A-Za-z0-9_])/
 PRIVATE_FILE = %r{

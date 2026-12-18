@@ -121,12 +121,14 @@
 "controls.hide" = "隱藏操作按鈕";
 "report.title" = "回報問題";
 "report.details" = "為了協助排查問題，此裝置會保留本次與上次使用的記錄，最長 7 天。";
-"report.privacy" = "記錄包含 App 和作業系統版本、裝置類型、時間、操作與處理結果，不含照片或檔名。";
+"report.privacy" = "分享的內容包括 App 版本、近期操作順序、耗時與結果，不含照片、檔名或位置資訊。";
 "report.share" = "分享記錄";
 "report.delete" = "刪除記錄";
 "report.confirm" = "要刪除目前的記錄嗎？";
 "report.deleted" = "已刪除記錄。";
 "report.error" = "無法刪除記錄，請再試一次。";
 "action.jump" = "讓%@跳起來";
-"report.loading" = "正在準備診斷資訊…";
+"error.restore" = "無法開啟遊樂場。請稍後重新開啟 App。";
 "report.clear" = "刪除";
+"help.privacy" = "隱私權政策";
+"help.contact" = "聯絡我們";

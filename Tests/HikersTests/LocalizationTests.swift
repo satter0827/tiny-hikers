@@ -28,7 +28,8 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     for key in [
         "fill", "overview", "photo.short", "photo.previous", "photo.next", "controls.show", "controls.hide",
         "report.title", "report.details", "report.privacy", "report.share", "report.delete", "report.confirm",
-        "report.deleted", "report.error", "report.loading", "report.clear", "action.jump",
+        "report.deleted", "report.error", "help.contact", "help.privacy", "error.restore", "report.clear",
+        "action.jump",
     ] {
         #expect(strings[key] != nil)
     }
@@ -186,4 +187,18 @@ private func translations(_ text: PlayText) throws -> [String: String] {
         #expect(Terrain.bridgeIssue(.zero, point) == reason)
         #expect((Terrain.bridge(.zero, point) == nil) == (reason != nil))
     }
+}
+
+@Test(arguments: languages) func missingTextNeverReadsOutInternalKeys(_ language: String) throws {
+    let text = try localized(language)
+    #expect(text("internal.missing") == text("app.name"))
+}
+
+@Test func onlyConfiguredPublicLinksAreVisible() throws {
+    _ = try #require(Publication.current)
+    let links = Publication(
+        privacyURL: "https://support.test/privacy", supportURL: "file:///private", contactEmail: "")
+    #expect(links.link(\.privacyURL)?.host == "support.test")
+    #expect(links.link(\.supportURL) == nil)
+    #expect(links.link(\.contactEmail) == nil)
 }

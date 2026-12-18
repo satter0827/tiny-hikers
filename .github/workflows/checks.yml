@@ -2,26 +2,40 @@ name: Repository checks
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
+    branches: [develop, main]
+    types: [opened, reopened, synchronize, edited]
+
+concurrency:
+  group: repository-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    runs-on: macos-26
-    timeout-minutes: 15
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Verify candidate numbering
+        if: github.base_ref == 'develop'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: ruby scripts/version.rb check "$BASE_SHA"
       - run: make doctor check
 
   iphone:
-    needs: mac
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: macos-26-intel
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,10 +45,18 @@ jobs:
         if: success() || failure()
 
   checks:
+    name: ${{ github.event_name == 'pull_request' && 'checks' || 'post-merge' }}
     needs: [mac, iphone]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Check the release branch
+        if: github.base_ref == 'main'
+        env:
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          test "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY"
+          [[ "$GITHUB_HEAD_REF" =~ ^release/[^/]+$ ]]
       - name: Verify both platforms
         run: test "${{ needs.mac.result }}" = success && test "${{ needs.iphone.result }}" = success

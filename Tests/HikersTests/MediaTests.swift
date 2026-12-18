@@ -344,3 +344,31 @@ func movieRoundTrip(sound: Bool) async throws {
     #expect(error < 4)
     #expect(try difference(decoded, later) > error + 1)
 }
+
+@Test func ordinaryCheckpointsNeverReplaceAnUnreadableRecord() throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    let bytes = Data([0, 1, 2])
+    try bytes.write(to: store.manifest)
+    let next = World(image: Artwork.background(.cat), original: nil, game: Simulation(sample: .cat))
+    #expect(throws: (any Error).self) { try store.write(next) }
+    #expect(try Data(contentsOf: store.manifest) == bytes)
+}
+
+extension WorldStore {
+    func read() throws -> World {
+        guard case .local(let world) = restore() else { throw MediaError.photo }
+        return world
+    }
+}
+
+@Test func temporaryStorageFailureIsNotAnEmptyPlayground() throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = WorldStore(directory: dir)
+    try FileManager.default.createDirectory(at: store.manifest, withIntermediateDirectories: false)
+    guard case .unavailable = store.restore() else { Issue.record("Expected retry"); return }
+    #expect(throws: (any Error).self) { try store.clear(discardingDamaged: true) }
+    #expect(FileManager.default.fileExists(atPath: store.manifest.path))
+}

@@ -34,6 +34,8 @@ Changing the paths removes rope bridges. Hikers and toys on a removed path or br
 
 The same hikers follow you. Each photo keeps its paths and toys. Save a replay before changing photos.
 
+Only photos on your device are loaded in advance. Viewing an iCloud photo may use the network. Your photos are hidden when you leave the app on iPhone.
+
 ## Play with your hikers
 
 - **Add a friend.** Open **Hikers** and tap a hiker or drag one into the photo. Tap **Hikers** again to close the tray. Red Hat loves adventure, Yellow Hat loves company and Green Hat loves snacks.
@@ -94,3 +96,5 @@ If your playground won’t open, choose **Delete Saved Game** from the menu on t
 Open **Report a problem** in the menu. To help investigate an issue, choose **Share record** and select a private recipient. Include the time and what you did just before the problem. The record contains no photos or file names.
 
 **Delete record** clears the history on this device. Your playground and photos stay intact.
+
+Reports include the app version and the order, timing and results of recent actions.
