@@ -121,6 +121,7 @@
 "controls.hide" = "隱藏操作按鈕";
 "report.title" = "回報問題";
 "report.details" = "為了協助排查問題，此裝置會保留本次與上次使用的記錄，最長 7 天。";
+"report.session" = "結束 App 時，本次操作的摘要會自動清除。如要分享，請在結束前選擇「分享記錄」。";
 "report.privacy" = "分享的內容包括 App 版本、近期操作順序、耗時與結果，不含照片、檔名或位置資訊。";
 "report.share" = "分享記錄";
 "report.delete" = "刪除記錄";

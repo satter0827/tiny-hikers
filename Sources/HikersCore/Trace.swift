@@ -1,5 +1,7 @@
 import Foundation
-import OSLog
+#if DEBUG
+    import OSLog
+#endif
 
 package struct Trace: Sendable {
     // Scoped to the operation, including its async work. Uninstrumented library calls are silent.
@@ -23,7 +25,11 @@ package struct Trace: Sendable {
     ) {
         let duration = start.duration(to: .now).components
         let ms = Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
-        diagnostics.append(id, ms, event, level, reason, error, details)
+        #if DEBUG
+            diagnostics.append(id, ms, event, level, reason, error, details)
+        #else
+            diagnostics.append(id, ms, event, level, reason)
+        #endif
     }
 
     package func measure<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {

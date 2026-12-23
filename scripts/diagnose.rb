@@ -39,7 +39,7 @@ def history(source)
     abort "取得元を指定してください。"
   end
 rescue Errno::ENOENT
-  abort "診断履歴がありません。対象のアプリを起動し、検査用の履歴は UITEST=1 を指定してください。"
+  abort "診断履歴がありません。Debug版を起動し、検査用の履歴は UITEST=1 を指定してください。"
 end
 
 def timeline(entries)

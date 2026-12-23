@@ -12,6 +12,21 @@ package enum Event: String, Codable, Sendable, CaseIterable {
         undone, rejected
     case supportChanged, bridgeDetached, bounced, landed, fell, returnStarted, returned, pickedUp,
         invalidState
+
+    // Keep setup, user actions and failures longer than routine physics and autosaves.
+    var isContext: Bool {
+        switch self {
+        case .landed, .bounced, .supportChanged, .fell, .returnStarted, .returned, .pickedUp,
+            .checkpoint, .saved, .updatesResumed, .slowUpdate:
+            false
+        default:
+            true
+        }
+    }
+
+    func includeInReport(at level: Severity) -> Bool {
+        isContext || level == .error || level == .fault
+    }
 }
 
 package enum Reason: String, Codable, Sendable, CaseIterable {
@@ -58,67 +73,58 @@ package struct Evidence: Codable, Sendable {
     }
 }
 
-enum FailureDomain: String, Codable, Sendable, CaseIterable {
-    case cocoa, posix, av, vision, photos, decoding, other
+#if DEBUG
+    enum FailureDomain: String, Codable, Sendable, CaseIterable {
+        case cocoa, posix, av, vision, photos, decoding, other
 
-    init(_ error: Error) {
-        if error is DecodingError { self = .decoding; return }
-        switch (error as NSError).domain {
-        case NSCocoaErrorDomain: self = .cocoa
-        case NSPOSIXErrorDomain: self = .posix
-        case "AVFoundationErrorDomain": self = .av
-        case "com.apple.Vision": self = .vision
-        case "PHPhotosErrorDomain": self = .photos
-        default: self = .other
-        }
-    }
-}
-
-struct Entry: Codable, Sendable {
-    let session: UUID
-    let sequence: Int
-    let time: Date
-    let version: String
-    let build: String
-    let platform: Platform
-    let os: String
-    let operation: UUID
-    let elapsedMs: Int
-    let level: Severity
-    let event: Event
-    let reason: Reason?
-    let domain: FailureDomain?
-    let code: Int?
-    let details: Evidence
-
-    // Keep setup, user actions and failures longer than routine physics and autosaves.
-    var isContext: Bool {
-        switch event {
-        case .landed, .bounced, .supportChanged, .fell, .returnStarted, .returned, .pickedUp,
-            .checkpoint, .saved, .updatesResumed, .slowUpdate:
-            false
-        default:
-            true
+        init(_ error: Error) {
+            if error is DecodingError { self = .decoding; return }
+            switch (error as NSError).domain {
+            case NSCocoaErrorDomain: self = .cocoa
+            case NSPOSIXErrorDomain: self = .posix
+            case "AVFoundationErrorDomain": self = .av
+            case "com.apple.Vision": self = .vision
+            case "PHPhotosErrorDomain": self = .photos
+            default: self = .other
+            }
         }
     }
 
-    func repeats(_ prior: Entry) -> Bool {
-        operation == prior.operation && event == prior.event && reason == prior.reason
-            && domain == prior.domain && code == prior.code && details.actor == prior.details.actor
-            && details.related == prior.details.related && details.floor == prior.details.floor
-            && (0..<30).contains(time.timeIntervalSince(prior.time))
-    }
+    struct Entry: Codable, Sendable {
+        let session: UUID
+        let sequence: Int
+        let time: Date
+        let version: String
+        let build: String
+        let platform: Platform
+        let os: String
+        let operation: UUID
+        let elapsedMs: Int
+        let level: Severity
+        let event: Event
+        let reason: Reason?
+        let domain: FailureDomain?
+        let code: Int?
+        let details: Evidence
 
-    enum Platform: String, Codable, CaseIterable {
-        case mac, iPhone, simulator
-        static var current: Self {
-            #if targetEnvironment(simulator)
-                .simulator
-            #elseif os(iOS)
-                .iPhone
-            #else
-                .mac
-            #endif
+        func repeats(_ prior: Entry) -> Bool {
+            operation == prior.operation && event == prior.event && reason == prior.reason
+                && domain == prior.domain && code == prior.code && details.actor == prior.details.actor
+                && details.related == prior.details.related && details.floor == prior.details.floor
+                && (0..<30).contains(time.timeIntervalSince(prior.time))
+        }
+
+        enum Platform: String, Codable, CaseIterable {
+            case mac, iPhone, simulator
+            static var current: Self {
+                #if targetEnvironment(simulator)
+                    .simulator
+                #elseif os(iOS)
+                    .iPhone
+                #else
+                    .mac
+                #endif
+            }
         }
     }
-}
+#endif

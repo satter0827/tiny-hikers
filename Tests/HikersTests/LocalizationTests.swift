@@ -27,7 +27,8 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     #expect(Set(strings.keys) == Set(baseline.keys))
     for key in [
         "fill", "overview", "photo.short", "photo.previous", "photo.next", "controls.show", "controls.hide",
-        "report.title", "report.details", "report.privacy", "report.share", "report.delete", "report.confirm",
+        "report.title", "report.details", "report.session", "report.privacy", "report.share", "report.delete",
+        "report.confirm",
         "report.deleted", "report.error", "help.contact", "help.privacy", "error.restore", "report.clear",
         "action.jump",
     ] {

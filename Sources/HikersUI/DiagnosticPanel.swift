@@ -46,7 +46,11 @@ struct DiagnosticPanel: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(playText("report.details"))
+                    #if DEBUG
+                        Text(playText("report.details"))
+                    #else
+                        Text(playText("report.session"))
+                    #endif
                     Text(playText("report.privacy")).foregroundStyle(.secondary)
                     if let info = Publication.current {
                         if let policy = info.link(\.privacyURL) {
