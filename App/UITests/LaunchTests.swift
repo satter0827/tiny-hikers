@@ -49,11 +49,11 @@ import XCTest
         let report = preview.label
         tap("shareDiagnostics", in: app)
         let sheet = app.otherElements["ActivityListView"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 8))
-        // The system presents the two lines as one caption.
+        // On first use, the system sheet can appear well before it loads the two lines as one caption.
+        let sharePreviewTimeout: TimeInterval = 30
         let caption = report.replacingOccurrences(of: "\n", with: " ")
         let content = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@", caption))
-        XCTAssertTrue(content.firstMatch.waitForExistence(timeout: 5), caption)
+        XCTAssertTrue(content.firstMatch.waitForExistence(timeout: sharePreviewTimeout), caption)
         // With large text, the share sheet expands and provides its own close button.
         let close = sheet.buttons["header.closeButton"]
         if close.exists {
