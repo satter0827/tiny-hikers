@@ -32,19 +32,58 @@ import XCTest
         add(image)
     }
 
+    private func checkReportAndCancelSharing(in app: XCUIApplication) {
+        let preview = app.staticTexts["reportPreview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let report = preview.label
+        tap("shareDiagnostics", in: app)
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 8))
+        // The system presents the two lines as one caption.
+        let caption = report.replacingOccurrences(of: "\n", with: " ")
+        let content = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@", caption))
+        XCTAssertTrue(content.firstMatch.waitForExistence(timeout: 5), caption)
+        // With large text, the share sheet expands and provides its own close button.
+        let close = sheet.buttons["header.closeButton"]
+        if close.exists {
+            close.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(preview.label, report)
+    }
+
     func testDiagnostics() {
         let app = launch()
         tap("menu", in: app)
         tap("diagnostics", in: app)
         let share = app.buttons["shareDiagnostics"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
-        XCTAssertEqual(share.label, "記録を共有")
-        XCTAssertFalse(app.staticTexts["共有する内容（JSON）"].exists)
-        XCTAssertFalse(app.staticTexts["診断情報を準備しています…"].exists)
+        XCTAssertEqual(share.label, "共有")
+        XCTAssertFalse(share.isEnabled)
+        let preview = app.staticTexts["reportPreview"]
+        XCTAssertFalse(preview.exists)
+        tap("report-openPhoto", in: app)
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.isEnabled)
+        XCTAssertTrue(
+            preview.label.wholeMatch(of: /写真を開けなかった\nアプリのバージョン \d+\.\d+\.\d+/) != nil, preview.label)
+        let original = preview.label
+        checkReportAndCancelSharing(in: app)
+        tap("report-other", in: app)
+        XCTAssertEqual(preview.label, original.replacingOccurrences(of: "写真を開けなかった", with: "その他"))
+        checkReportAndCancelSharing(in: app)
+        tap("closeDiagnostics", in: app)
+        tap("menu", in: app)
+        tap("diagnostics", in: app)
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertFalse(share.isEnabled)
+        XCTAssertFalse(preview.exists)
         tap("deleteDiagnostics", in: app)
         tap("削除する", in: app)
         XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["shareDiagnostics"].exists)
+        XCTAssertFalse(share.isEnabled)
         tap("closeDiagnostics", in: app)
         XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
     }
@@ -140,6 +179,11 @@ import XCTest
         tap("menu", in: app)
         XCTAssertTrue(app.buttons["Cat"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["Cat"].label, cat)
+        tap("diagnostics", in: app)
+        tap("report-other", in: app)
+        checkReportAndCancelSharing(in: app)
+        tap("closeDiagnostics", in: app)
+        tap("menu", in: app)
         tap("Cat", in: app)
         XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["capture"].label, replay)
@@ -255,7 +299,9 @@ import XCTest
         tap("resume", in: app)
         tap("menu", in: app)
         tap("diagnostics", in: app)
-        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 5))
+        tap("report-movement", in: app)
+        XCTAssertTrue(app.staticTexts["reportPreview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shareDiagnostics"].isEnabled)
         XCTAssertFalse(
             app.staticTexts.allElementsBoundByIndex.contains {
                 $0.label.contains("{") || $0.label.contains("/") || $0.label.contains(".json")

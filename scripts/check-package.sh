@@ -14,7 +14,10 @@ if LC_ALL=C grep -aEq 'TEST_PLAYGROUND|TEST_SKY_DATE|-volatile-world|/(Users|hom
 else
   test "$?" -eq 1 || exit 1
 fi
-if LC_ALL=C grep -aEq 'com\.satter0827\.TinyHikers\.diagnostics|Invalid game state|Operation failed' "$executable"; then
+if LC_ALL=C grep -aEq \
+  -e 'com\.satter0827\.TinyHikers\.diagnostics|Invalid game state|Operation failed' \
+  -e 'events\.jsonl|com\.satter0827\.TinyHikers/(UITest)?Diagnostics|Photokotoko-diagnostics\.json' \
+  "$executable"; then
   echo "配布用の実行ファイルに開発用の診断処理が残っています。" >&2
   exit 1
 else

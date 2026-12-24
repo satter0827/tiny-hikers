@@ -52,21 +52,23 @@ import Observation
     private var time: Double?
     private var remainder = 0.0
 
-    let diagnostics: Diagnostics?
+    private let diagnostics: Diagnostics?
     @ObservationIgnored private var motion: Trace?
     @ObservationIgnored private var dragTrace: Trace?
-    @ObservationIgnored private var lastDelay = -Double.infinity
-    @ObservationIgnored private var suspendedBy: Reason?
+    #if DEBUG
+        @ObservationIgnored private var lastDelay = -Double.infinity
+        @ObservationIgnored private var suspendedBy: Reason?
 
-    // A deliberate pause in the UI timer isn't evidence of a hang.
-    func noteSuspension(_ reason: Reason) {
-        if suspendedBy == nil { suspendedBy = reason }
-    }
+        // A deliberate pause in the UI timer isn't evidence of a hang.
+        func noteSuspension(_ reason: Reason) {
+            if suspendedBy == nil { suspendedBy = reason }
+        }
+    #endif
 
     init(store: WorldStore? = nil, diagnostics: Diagnostics? = nil) {
         self.store = store
         self.diagnostics = diagnostics
-        motion = diagnostics.map(Trace.init)
+        motion = Trace.start(diagnostics)
         world = World()
         let trace = operation()
         trace?.record(.launch, .notice)
@@ -80,7 +82,7 @@ import Observation
 
     private func restore(_ trace: Trace?) {
         guard let store else { return }
-        let result = trace?.measure("Restore") { store.restore() } ?? store.restore()
+        let result = Trace.measure("Restore", trace: trace) { store.restore() }
         waitingForStorage = false
         switch result {
         case .empty: break
@@ -95,13 +97,10 @@ import Observation
 
     func checkpoint(_ trigger: Reason = .world, trace: Trace? = nil, recovering: Bool = false) throws {
         guard let store, case .photo = world.background else { return }
-        if let trace = trace ?? operation() {
-            trace.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
-            try trace.measure("Checkpoint") { try store.write(world) }
-            if recovering { trace.record(.saveRecovered, .notice) }
-        } else {
-            try store.write(world)
-        }
+        let trace = trace ?? operation()
+        trace?.record(.checkpoint, .debug, Evidence(tick: game.tick, trigger: trigger))
+        try Trace.measure("Checkpoint", trace: trace) { try store.write(world) }
+        if recovering { trace?.record(.saveRecovered, .notice) }
     }
 
     func reset() throws {
@@ -112,10 +111,10 @@ import Observation
             throw error
         }
         home = nil; pendingRestore = nil; recovering = false
-        Trace.$current.withValue(trace) { replace(World()) }
+        Trace.withCurrent(trace) { replace(World()) }
     }
 
-    private func operation() -> Trace? { diagnostics.map(Trace.init) }
+    func operation() -> Trace? { Trace.start(diagnostics) }
 
     func grab(_ id: Int) {
         let trace = operation()
@@ -184,20 +183,26 @@ import Observation
     }
 
     func call(to point: CGPoint, all: Bool = false) {
-        Trace.$current.withValue(operation()) { game.call(to: point, all: all) }
+        Trace.withCurrent(operation()) { game.call(to: point, all: all) }
     }
 
     var size: CGSize { game.size }
     var frame: Frame { reviewing ? clip[index] : Frame(game) }
 
     func interrupt() {
-        time = nil; remainder = 0; suspendedBy = nil
+        time = nil; remainder = 0
+        #if DEBUG
+            suspendedBy = nil
+        #endif
         release(interrupted: true)
         draft?.stroke = []
     }
 
     @discardableResult func advance(now: Double) -> [SoundEvent] {
-        defer { time = now; suspendedBy = nil }
+        defer { time = now }
+        #if DEBUG
+            defer { suspendedBy = nil }
+        #endif
         guard let time else { return [] }
         guard !frozen || playing else {
             if game.ripple != nil { game.advanceRipple(by: max(0, now - time)) }
@@ -206,15 +211,17 @@ import Observation
             if !onFrame { recording.note(events) }
             return events
         }
-        if now - time > 0.25 {
-            let details = Evidence(tick: game.tick, delayMs: Int((now - time) * 1000))
-            if let suspendedBy {
-                operation()?.record(.updatesResumed, reason: suspendedBy, details)
-            } else if now - lastDelay > 10 {
-                lastDelay = now
-                operation()?.record(.slowUpdate, .notice, details)
+        #if DEBUG
+            if diagnostics != nil, now - time > 0.25 {
+                let details = Evidence(tick: game.tick, delayMs: Int((now - time) * 1000))
+                if let suspendedBy {
+                    operation()?.record(.updatesResumed, reason: suspendedBy, details)
+                } else if now - lastDelay > 10 {
+                    lastDelay = now
+                    operation()?.record(.slowUpdate, .notice, details)
+                }
             }
-        }
+        #endif
         let rate = playing ? Recording.fps : Simulation.frequency
         remainder += min(0.1, max(0, now - time)) * Double(rate)
         var events: [SoundEvent] = []
@@ -224,7 +231,7 @@ import Observation
                 if index == clip.count - 1 { playing = false; remainder = 0; break }
                 index += 1; events += frame.sounds
             } else {
-                if let motion { Trace.$current.withValue(motion) { game.step() } } else { game.step() }
+                Trace.withCurrent(motion) { game.step() }
                 if let departed = game.departed { deleted = departed }
                 if world.image != nil { recording.record(game) }
                 events += game.sounds
@@ -258,7 +265,7 @@ import Observation
             }
             home = (world, camera, paused, recording, deleted)
         }
-        Trace.$current.withValue(operation()) { replace(World(sample: sample)) }
+        Trace.withCurrent(operation()) { replace(World(sample: sample)) }
     }
 
     func goBack() {
@@ -355,9 +362,7 @@ import Observation
 
     private func install(_ photo: World, paused: Bool, trace: Trace?) {
         do {
-            if let trace {
-                try trace.measure("Checkpoint") { try store?.write(photo, replacingDamaged: recovering) }
-            } else {
+            try Trace.measure("Checkpoint", trace: trace) {
                 try store?.write(photo, replacingDamaged: recovering)
             }
             home = nil; pendingRestore = nil; recovering = false

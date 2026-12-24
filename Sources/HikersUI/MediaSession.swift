@@ -23,7 +23,6 @@ extension PhotoLibrary: PhotoSource {}
     }
     let studio: Studio
     let library: any PhotoSource
-    private let diagnostics: Diagnostics
     private var activity = Activity.idle
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     private(set) var previewImage: CGImage?
@@ -32,10 +31,9 @@ extension PhotoLibrary: PhotoSource {}
     var shared: Delivery?
     var message: String?
 
-    init(store: WorldStore?, diagnostics: Diagnostics, library: any PhotoSource = PhotoLibrary()) {
+    init(store: WorldStore?, diagnostics: Diagnostics? = nil, library: any PhotoSource = PhotoLibrary()) {
         self.library = library
         studio = Studio(store: store, diagnostics: diagnostics)
-        self.diagnostics = diagnostics
     }
 
     var busy: Bool {
@@ -146,8 +144,8 @@ extension PhotoLibrary: PhotoSource {}
             return
         }
         let source = studio.world.state.id
-        let trace = Trace(diagnostics)
-        trace.record(.photoStarted, .notice, reason: .picker)
+        let trace = studio.operation()
+        trace?.record(.photoStarted, .notice, reason: .picker)
         activity = .loading(id)
         task = Task {
             defer { finish() }
@@ -157,7 +155,7 @@ extension PhotoLibrary: PhotoSource {}
                 if let preview {
                     image = preview
                 } else {
-                    image = try await Trace.$current.withValue(trace) {
+                    image = try await Trace.measureAsync("Load photo", trace: trace) { [library] in
                         try await library.image(id, for: .display)
                     }
                 }
@@ -168,19 +166,21 @@ extension PhotoLibrary: PhotoSource {}
                 var paths = [Ridge]()
                 if try studio.needsAnalysis(image, asset: id) {
                     stage = .vision
-                    paths = try await trace.measure("Photo analysis") { try await Photo.analyze(image).paths }
+                    paths = try await Trace.measureAsync("Photo analysis", trace: trace) {
+                        try await Photo.analyze(image).paths
+                    }
                 }
                 try Task.checkCancellation()
                 guard studio.world.state.id == source, accessible(id) else { throw MediaError.photo }
-                Trace.$current.withValue(trace) {
+                Trace.withCurrent(trace) {
                     studio.importPhoto(image, original: nil, paths: paths, asset: id)
                 }
             } catch {
                 if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage)
+                    trace?.record(.cancelled, reason: stage)
                     return
                 }
-                trace.record(.photoFailed, .error, reason: stage, error: error)
+                trace?.record(.photoFailed, .error, reason: stage, error: error)
                 message = playText("error.open")
             }
         }
@@ -216,9 +216,9 @@ extension PhotoLibrary: PhotoSource {}
         guard !busy else { return }
         activity = .loading(nil)
         let origin = studio.world.state.id
-        let trace = Trace(diagnostics)
+        let trace = studio.operation()
         let source = original == nil ? Reason.picker : .file
-        trace.record(.photoStarted, .notice, reason: source)
+        trace?.record(.photoStarted, .notice, reason: source)
         task = Task {
             var stage = source
             defer { finish() }
@@ -226,21 +226,21 @@ extension PhotoLibrary: PhotoSource {}
                 try Task.checkCancellation()
                 let bytes = try await data()
                 stage = .decode
-                let (photo, key) = try await trace.measure("Photo analysis") {
+                let (photo, key) = try await Trace.measureAsync("Photo analysis", trace: trace) {
                     try await Photo.openFile(bytes)
                 }
                 try Task.checkCancellation()
                 guard studio.world.state.id == origin else { throw CancellationError() }
-                Trace.$current.withValue(trace) {
+                Trace.withCurrent(trace) {
                     studio.importPhoto(
                         photo.image, original: original, paths: photo.paths,
                         key: key)
                 }
             } catch {
                 if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage); return
+                    trace?.record(.cancelled, reason: stage); return
                 }
-                trace.record(.photoFailed, .error, reason: stage, error: error)
+                trace?.record(.photoFailed, .error, reason: stage, error: error)
                 if !Task.isCancelled { message = playText("error.open") }
             }
         }
@@ -256,8 +256,8 @@ extension PhotoLibrary: PhotoSource {}
         let frame = studio.index
         let effects = audible
         activity = .rendering
-        let trace = Trace(diagnostics)
-        trace.record(
+        let trace = studio.operation()
+        trace?.record(
             .exportStarted, .notice, reason: kind == .video ? .video : .photo,
             Evidence(tick: studio.game.tick, count: frames.count, sound: effects, share: share))
         task = Task {
@@ -269,13 +269,13 @@ extension PhotoLibrary: PhotoSource {}
                 var handedOff = false
                 defer { if !handedOff { item.discard() } }
                 stage = .render
-                try await trace.measure("Encode") {
+                try await Trace.measureAsync("Encode", trace: trace) {
                     try await Export(renderer, frames: frames).write(
                         kind, to: item.url, sound: effects, frame: frame)
                 }
                 try checkExportPermission(for: asset)
                 if share {
-                    trace.record(.sharePresented, reason: .share)
+                    trace?.record(.sharePresented, reason: .share)
                     shared = item
                     handedOff = true
                 } else {
@@ -283,23 +283,23 @@ extension PhotoLibrary: PhotoSource {}
                     stage = .save
                     activity = .saving
                     if try await item.save(protecting: studio.original) {
-                        trace.record(.delivered, .notice, reason: .save)
+                        trace?.record(.delivered, .notice, reason: .save)
                         message = kind == .video ? playText("saved.video") : playText("saved.photo")
                     } else {
-                        trace.record(.cancelled, reason: .save)
+                        trace?.record(.cancelled, reason: .save)
                     }
                 }
             } catch is Delivery.OriginalFile {
-                trace.record(.rejected, .notice, reason: .original)
+                trace?.record(.rejected, .notice, reason: .original)
                 message = playText("error.original")
             } catch MediaError.permission {
-                trace.record(.rejected, .notice, reason: .permission)
+                trace?.record(.rejected, .notice, reason: .permission)
                 message = playText("error.permission", playText("app.name"))
             } catch {
                 if Task.isCancelled || error is CancellationError {
-                    trace.record(.cancelled, reason: stage); return
+                    trace?.record(.cancelled, reason: stage); return
                 }
-                if stage != .render { trace.record(.exportFailed, .error, reason: stage, error: error) }
+                if stage != .render { trace?.record(.exportFailed, .error, reason: stage, error: error) }
                 if !Task.isCancelled { message = share ? playText("error.export") : playText("error.save") }
             }
         }

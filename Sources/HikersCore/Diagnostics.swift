@@ -1,7 +1,5 @@
 import Foundation
 
-let historyFileName = "events.jsonl"
-
 #if DEBUG
     import OSLog
 
@@ -30,7 +28,7 @@ let historyFileName = "events.jsonl"
 
         package init(directory: URL, limit: Int = 1_000_000, now: @escaping @Sendable () -> Date = { Date() })
         {
-            file = directory.appendingPathComponent(historyFileName)
+            file = directory.appendingPathComponent("events.jsonl")
             self.limit = limit
             self.now = now
             let v = ProcessInfo.processInfo.operatingSystemVersion
@@ -172,18 +170,6 @@ let historyFileName = "events.jsonl"
             }
         }
 
-        package func sharedReport() async throws -> Data {
-            let history = await entries()
-            let recent = history.lazy.filter { $0.event.includeInReport(at: $0.level) }.suffix(
-                ReportItem.limit)
-            return try ReportItem.encode(
-                recent.map {
-                    ReportItem(
-                        version: $0.version, build: $0.build, operation: $0.operation,
-                        elapsedMs: $0.elapsedMs, event: $0.event, reason: $0.reason)
-                })
-        }
-
         package func clear() async throws {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
@@ -200,5 +186,6 @@ let historyFileName = "events.jsonl"
         }
     }
 #else
-    package typealias Diagnostics = SessionDiagnostics
+    // Release has no diagnostics instance, including when a development log already exists.
+    package enum Diagnostics: Sendable {}
 #endif

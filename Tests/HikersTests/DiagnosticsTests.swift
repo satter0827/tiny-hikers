@@ -5,33 +5,13 @@ import HikersRendering
 @testable import HikersUI
 import Testing
 
-private func temporaryDirectory() throws -> URL {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    return directory
-}
-
-@Test func sharedReportIncludesOnlyRecentContextAndAnonymousOperations() async throws {
-    let root = try temporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let history = Diagnostics(directory: root)
-    let trace = Trace(history)
-    for _ in 0..<70 { trace.record(.added, Evidence(actor: 19, seed: 888)) }
-    trace.record(.photoFailed, .error, reason: .permission, error: NSError(domain: "secret", code: 1))
-    Trace(history).record(.cancelled)
-    let data = try await history.sharedReport()
-    let report = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-    #expect(report.count == 64)
-    let allowed = Set(["version", "build", "operation", "elapsedMs", "event", "reason"])
-    for item in report { #expect(Set(item.keys).isSubset(of: allowed)) }
-    #expect(report[62]["reason"] as? String == "permission")
-    #expect(report[62]["operation"] as? Int == 1)
-    #expect(report[63]["operation"] as? Int == 2)
-    try await history.clear()
-    #expect(try await history.sharedReport() == Data("[]".utf8))
-}
-
 #if DEBUG
+    private func temporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
     private func entries(_ diagnostics: Diagnostics) async throws -> [Entry] {
         await diagnostics.entries()
     }
@@ -69,12 +49,11 @@ private func temporaryDirectory() throws -> URL {
         #expect(recovered.last?.domain == .other)
         #expect(recovered.last?.session != recovered.first?.session)
         #expect(recovered.last?.operation == recovered[events.count].operation)
-        let json = String(decoding: try await second.sharedReport(), as: UTF8.self)
         let disk = try String(contentsOf: file, encoding: .utf8)
         for field in [
             "secret", "PrivateName", "original.png", "broken", "latitude", "position", "paths", "userInfo",
         ] {
-            #expect(!json.contains(field) && !disk.contains(field))
+            #expect(!disk.contains(field))
         }
         let third = Diagnostics(directory: root, now: { start })
         Trace(third).record(.active, .debug)
@@ -118,7 +97,7 @@ private func temporaryDirectory() throws -> URL {
         let store = WorldStore(directory: root.appendingPathComponent("World"))
         let trace = Trace(diagnostics)
         let sample = World(image: Artwork.background(.dogs), original: nil, game: Simulation(sample: .dogs))
-        try trace.measure("Store") {
+        try Trace.measure("Store", trace: trace) {
             #expect(throws: (any Error).self) { try store.read() }
             try store.write(sample)
             let world = try store.read()
@@ -224,7 +203,9 @@ private func temporaryDirectory() throws -> URL {
         let data = try Data(contentsOf: store.file(original))
         let trace = Trace(diagnostics)
         trace.record(.photoStarted, reason: .file)
-        let photo = try await trace.measure("Photo analysis") { try await Photo.load(data) }
+        let photo = try await Trace.measureAsync("Photo analysis", trace: trace) {
+            try await Photo.load(data)
+        }
         #expect(Trace.current == nil)
         try FileManager.default.moveItem(at: store.directory, to: root.appendingPathComponent("backup"))
         try Data().write(to: store.directory)
@@ -265,7 +246,7 @@ private func temporaryDirectory() throws -> URL {
         let diagnostics = Diagnostics(directory: root)
         let image = Artwork.background(.cat)
         let vision = Trace(diagnostics)
-        vision.measure("Vision") {
+        Trace.measure("Vision", trace: vision) {
             _ = Photo.detect(image) { _, _ in throw CocoaError(.fileReadUnknown) }
             _ = Photo.detect(image) { _, _ in }
         }
@@ -274,7 +255,7 @@ private func temporaryDirectory() throws -> URL {
         let destination = root.appendingPathComponent("private.jpg")
         let encode = Trace(diagnostics)
         do {
-            try await encode.measure("Encode") {
+            try await Trace.measureAsync("Encode", trace: encode) {
                 try await export.write(.photo, to: destination)
             }
             Issue.record("Expected an error for empty input")
@@ -443,7 +424,7 @@ private func temporaryDirectory() throws -> URL {
         #expect(try Data(contentsOf: root.appendingPathComponent("events.jsonl")).count <= 1_000_000)
     }
 
-    @Test func futureDatedHistoryIsNotRestoredOrShared() async throws {
+    @Test func futureDatedHistoryIsNotRestored() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -452,7 +433,6 @@ private func temporaryDirectory() throws -> URL {
         #expect(await previous.entries().count == 1)
         let current = Diagnostics(directory: folder, now: { now })
         #expect(await current.entries().isEmpty)
-        #expect(try await current.sharedReport() == Data("[]".utf8))
     }
 
     @Test func diagnosticCommandAcceptsExactlyTheAppCategories() throws {

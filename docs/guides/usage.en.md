@@ -93,8 +93,8 @@ If your playground won’t open, choose **Delete Saved Game** from the menu on t
 
 ## Report a problem
 
-Open **Report a problem** in the menu. To help investigate an issue, choose **Share record** and select a private recipient. Include the time and what you did just before the problem. The record contains no photos or file names.
+Open **Report a problem** in the menu and select what happened. Choose **Other** if none of the options fit.
 
-The app clears the summary when it quits. If you want to share it, send it before you quit. You can also choose **Delete record** at any time. Your playground, photos and reports you’ve already shared stay intact.
+Check the problem you selected and the app version. Tap **Share** and choose a recipient. Only these two details are shared.
 
-Reports include the app version and the order, timing and results of recent actions.
+If you cancel sharing, you can change your selection. Closing the report clears your selection.

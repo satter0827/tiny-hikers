@@ -27,7 +27,8 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     #expect(Set(strings.keys) == Set(baseline.keys))
     for key in [
         "fill", "overview", "photo.short", "photo.previous", "photo.next", "controls.show", "controls.hide",
-        "report.title", "report.details", "report.session", "report.privacy", "report.share", "report.delete",
+        "report.title", "report.details", "report.question", "report.privacy", "report.version",
+        "report.delete",
         "report.confirm",
         "report.deleted", "report.error", "help.contact", "help.privacy", "error.restore", "report.clear",
         "action.jump",
@@ -64,6 +65,22 @@ private func translations(_ text: PlayText) throws -> [String: String] {
     }
 }
 
+@Test(arguments: languages) func reportSharesOnlySelectedIssueAndPublicVersion(_ language: String) throws {
+    let text = try localized(language)
+    let strings = try translations(text)
+    let versions = [
+        "ja": "アプリのバージョン 1.2.3", "en": "App version 1.2.3",
+        "zh-Hant": "App 版本 1.2.3", "ko": "앱 버전 1.2.3",
+    ]
+    let version = try #require(versions[language])
+    for issue in ReportIssue.allCases {
+        let label = try #require(strings["report.\(issue.rawValue)"])
+        #expect(issue.report(version: "1.2.3", text: text) == "\(label)\n\(version)")
+        #expect(issue.report(version: nil, text: text) == nil)
+        #expect(issue.report(version: "", text: text) == nil)
+    }
+}
+
 @Test(arguments: languages) func guideUsesTheControlsShownInTheApp(_ language: String) throws {
     let text = try localized(language)
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -74,8 +91,7 @@ private func translations(_ text: PlayText) throws -> [String: String] {
         "sky.local", "photo.open", "photo.choose", "photo.short", "back", "undo", "team", "toys", "replay",
         "gather",
         "path.edit", "path.done", "save.photo", "save.video", "share.photo", "share.video", "stage.photo",
-        "reset", "reset.clear", "recovery.clear", "recovery.start", "report.title", "report.share",
-        "report.delete",
+        "reset", "reset.clear", "recovery.clear", "recovery.start", "report.title", "share", "report.other",
     ] {
         let found = guide.contains(text(key))
         #expect(found, "\(filename) — \(key)")

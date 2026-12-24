@@ -29,7 +29,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: folder) }
     let photos = TestPhotos()
     let session = MediaSession(
-        store: WorldStore(directory: folder), diagnostics: Diagnostics(directory: folder), library: photos)
+        store: WorldStore(directory: folder), library: photos)
     #expect(!session.containsPersonalImage)
     #expect(!session.refreshLibrary())
     session.openAsset("unknown")
@@ -74,7 +74,7 @@ import Testing
 @MainActor @Test func importCancellationAndShareCleanupAreIndependent() async throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let session = MediaSession(store: nil, diagnostics: Diagnostics(directory: folder))
+    let session = MediaSession(store: nil)
     session.load { Data() }
     let first = session.task
     session.cancelTask()
@@ -99,10 +99,8 @@ import Testing
 }
 
 @MainActor @Test func revocationStopsPendingPersonalExportsButNotSamples() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let photos = TestPhotos()
-    let session = MediaSession(store: nil, diagnostics: Diagnostics(directory: folder), library: photos)
+    let session = MediaSession(store: nil, library: photos)
     let studio = session.studio
     for sample in [false, true] {
         photos.allowed.insert("A")
@@ -122,10 +120,8 @@ import Testing
 }
 
 @MainActor @Test func revokedPhotoCannotReachSharingBeforeChangeNotification() async throws {
-    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
     let photos = TestPhotos()
-    let session = MediaSession(store: nil, diagnostics: Diagnostics(directory: folder), library: photos)
+    let session = MediaSession(store: nil, library: photos)
     session.studio.importPhoto(Artwork.background(.cat), original: nil, paths: Backdrop.cat.paths, asset: "A")
     session.studio.capture()
     session.export(.photo, share: true, reduceMotion: true, audible: false)

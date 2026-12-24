@@ -13,20 +13,18 @@ package enum Event: String, Codable, Sendable, CaseIterable {
     case supportChanged, bridgeDetached, bounced, landed, fell, returnStarted, returned, pickedUp,
         invalidState
 
-    // Keep setup, user actions and failures longer than routine physics and autosaves.
-    var isContext: Bool {
-        switch self {
-        case .landed, .bounced, .supportChanged, .fell, .returnStarted, .returned, .pickedUp,
-            .checkpoint, .saved, .updatesResumed, .slowUpdate:
-            false
-        default:
-            true
+    #if DEBUG
+        // Keep setup, user actions and failures longer than routine physics and autosaves.
+        var isContext: Bool {
+            switch self {
+            case .landed, .bounced, .supportChanged, .fell, .returnStarted, .returned, .pickedUp,
+                .checkpoint, .saved, .updatesResumed, .slowUpdate:
+                false
+            default:
+                true
+            }
         }
-    }
-
-    func includeInReport(at level: Severity) -> Bool {
-        isContext || level == .error || level == .fault
-    }
+    #endif
 }
 
 package enum Reason: String, Codable, Sendable, CaseIterable {

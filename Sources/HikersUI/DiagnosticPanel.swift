@@ -1,14 +1,5 @@
 import HikersCore
 import SwiftUI
-import UniformTypeIdentifiers
-
-private struct DiagnosticReport: Transferable {
-    let diagnostics: Diagnostics
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .json) { try await $0.diagnostics.sharedReport() }
-            .suggestedFileName("Photokotoko-diagnostics.json")
-    }
-}
 
 struct Publication: Decodable {
     let privacyURL: String
@@ -31,13 +22,16 @@ struct Publication: Decodable {
 }
 
 struct DiagnosticPanel: View {
-    let diagnostics: Diagnostics
+    #if DEBUG
+        let diagnostics: Diagnostics?
+    #endif
     @Environment(\.dismiss) private var dismiss
-    @State private var confirming = false
-    @State private var failure = false
-    @State private var deleted = false
+    @State private var selection: ReportIssue?
+    private static let version =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     var body: some View {
+        let report = selection?.report(version: Self.version)
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(playText("report.title")).font(.title2.bold())
@@ -45,13 +39,36 @@ struct DiagnosticPanel: View {
                 Button(playText("close")) { dismiss() }.accessibilityIdentifier("closeDiagnostics")
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    #if DEBUG
-                        Text(playText("report.details"))
-                    #else
-                        Text(playText("report.session"))
-                    #endif
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(playText("report.question")).font(.headline)
+                    VStack(spacing: 0) {
+                        ForEach(ReportIssue.allCases, id: \.self) { issue in
+                            Button {
+                                selection = issue
+                            } label: {
+                                Label(
+                                    issue.label(),
+                                    systemImage: selection == issue ? "checkmark.circle.fill" : "circle"
+                                )
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityAddTraits(selection == issue ? .isSelected : [])
+                                .accessibilityIdentifier("report-\(issue.rawValue)")
+                        }
+                    }
+                    Divider()
                     Text(playText("report.privacy")).foregroundStyle(.secondary)
+                    if let report {
+                        Text(verbatim: report).font(.body.bold())
+                            .accessibilityIdentifier("reportPreview")
+                    }
+                    ShareLink(item: report ?? "") {
+                        Label(playText("share"), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).disabled(report == nil)
+                        .accessibilityIdentifier("shareDiagnostics")
                     if let info = Publication.current {
                         if let policy = info.link(\.privacyURL) {
                             Link(playText("help.privacy"), destination: policy)
@@ -60,21 +77,33 @@ struct DiagnosticPanel: View {
                             Link(playText("help.contact"), destination: support)
                         }
                     }
-                    if deleted {
-                        Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
-                    }
+                    #if DEBUG
+                        if let diagnostics { DiagnosticHistory(diagnostics: diagnostics) }
+                    #endif
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !deleted {
-                ShareLink(
-                    item: DiagnosticReport(diagnostics: diagnostics),
-                    preview: SharePreview(playText("report.title"))
-                ) {
-                    Label(playText("report.share"), systemImage: "square.and.arrow.up").frame(
-                        maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).accessibilityIdentifier("shareDiagnostics")
+        }.padding(20)
+            #if os(macOS)
+                .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 620)
+            #endif
+    }
+}
+
+#if DEBUG
+    private struct DiagnosticHistory: View {
+        let diagnostics: Diagnostics
+        @State private var confirming = false
+        @State private var failure = false
+        @State private var deleted = false
+
+        var body: some View {
+            Divider()
+            Text(playText("report.details")).font(.footnote)
+            if deleted {
+                Text(playText("report.deleted")).accessibilityIdentifier("diagnosticsDeleted")
+            } else {
                 Button(playText("report.delete"), role: .destructive) { confirming = true }
-                    .frame(maxWidth: .infinity).accessibilityIdentifier("deleteDiagnostics")
+                    .accessibilityIdentifier("deleteDiagnostics")
                     .confirmationDialog(
                         playText("report.confirm"), isPresented: $confirming, titleVisibility: .visible
                     ) {
@@ -88,11 +117,8 @@ struct DiagnosticPanel: View {
                         }
                         Button(playText("cancel"), role: .cancel) {}
                     }
+                    .alert(playText("report.error"), isPresented: $failure) { Button(playText("close")) {} }
             }
-        }.padding(20)
-            #if os(macOS)
-                .frame(minWidth: 370, idealWidth: 480, minHeight: 360, idealHeight: 540)
-            #endif
-            .alert(playText("report.error"), isPresented: $failure) { Button(playText("close")) {} }
+        }
     }
-}
+#endif

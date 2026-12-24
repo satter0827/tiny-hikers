@@ -63,3 +63,16 @@ struct PlayText: Sendable {
         return self("name.toy", kind, index + 1)
     }
 }
+
+enum ReportIssue: String, CaseIterable {
+    case openPhoto, movement, saveWork, shareWork, other
+
+    func label(_ text: PlayText = playText) -> String {
+        text("report.\(rawValue)")
+    }
+
+    func report(version: String?, text: PlayText = playText) -> String? {
+        guard let version, !version.isEmpty else { return nil }
+        return label(text) + "\n" + text("report.version", version)
+    }
+}
