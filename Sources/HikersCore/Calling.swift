@@ -58,8 +58,11 @@ extension Array where Element == Ridge {
 
 extension Simulation {
     public var ripple: (point: CGPoint, age: Double, strength: Int)? {
-        guard let signal else { return nil }
-        return (signal.point, signal.elapsed / Signal.duration, signal.count)
+        // Swift 6.3.3 fails ownership verification when it inlines Signal into HikersView.backdrop.
+        @inline(never) get {
+            guard let signal else { return nil }
+            return (signal.point, signal.elapsed / Signal.duration, signal.count)
+        }
     }
     package mutating func advanceRipple(by seconds: Double) {
         guard var wave = signal else { return }
