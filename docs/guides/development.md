@@ -62,7 +62,7 @@ git switch --no-track -c feature/photo-navigation origin/develop
 |---|---|
 | 文書・設定・要件の対応 | `make docs` |
 | Swiftの処理とカバレッジ | `make test` |
-| 配布版の単体テストと過去の診断ファイルの保護 | `swift test -c release --disable-xctest` |
+| 配布版の単体テストと過去の診断ファイルの保護 | `make test-release` |
 | 特定の画面操作 | `make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testLivePlay"` |
 | すべての画面操作 | `make simulator` |
 | 実機向けの未署名ビルド | `make release` |
