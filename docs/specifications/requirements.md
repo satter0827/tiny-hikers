@@ -29,8 +29,8 @@ iOS 18以降のiPhoneとmacOS 15以降のMacで、写真を1枚ずつ表示し�
 | FR-010 | 現地の日照と日本の四季を感じながら遊べる | [実装済み](../engineering-log/2026-12-17-seasonal-sky.md) | [季節の空](experience.md#季節の空) | [季節の空](verification.md#季節の空) |
 | NFR-001 | 写真の先読み、解析、合成を端末内で行い、離席時に個人写真を隠す | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
 | NFR-002 | 保存や取消の成否にかかわらず原本を保持する | [実装済み](../engineering-log/2026-12-16-playground-review.md) | [データの扱い](architecture.md#データの扱い) | [写真の保護](verification.md#写真の保護) |
-| NFR-003 | 不具合を端末内で追跡し、本人が選んだときだけ個人情報を含まない操作の要約を共有できる | [実装済み](../engineering-log/2026-12-16-diagnostics.md) | [診断履歴](architecture.md#診断履歴) | [原因の追跡](verification.md#原因の追跡) |
-| NFR-004 | 4言語で画面、読み上げ、遊び方をそろえ、内部記録は任意の共有に限る | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [言語と表示](architecture.md#言語と表示) | [言語と表示](verification.md#言語と表示) |
+| NFR-003 | 配布版は診断履歴を作らず、過去の診断ファイルに触れない。本人が選んだ不具合の種類とアプリのバージョンだけを任意で共有できる | [実装済み](../engineering-log/2026-12-24-problem-report.md) | [診断履歴](architecture.md#診断履歴) | [原因の追跡](verification.md#原因の追跡) |
+| NFR-004 | 4言語で画面、読み上げ、遊び方、不具合の報告に使う表現をそろえる | [実装済み](../engineering-log/2026-12-17-photo-play.md) | [言語と表示](architecture.md#言語と表示) | [言語と表示](verification.md#言語と表示) |
 
 ## 検証方法
 

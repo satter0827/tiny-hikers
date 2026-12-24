@@ -14,7 +14,18 @@ if LC_ALL=C grep -aEq 'TEST_PLAYGROUND|TEST_SKY_DATE|-volatile-world|/(Users|hom
 else
   test "$?" -eq 1 || exit 1
 fi
-unexpected=$(find "$app" -type f \( -iname '*.jsonl' -o -iname '*.log' -o -iname 'world.json' \
+if LC_ALL=C grep -aEq \
+  -e 'com\.satter0827\.TinyHikers\.diagnostics|Invalid game state|Operation failed' \
+  -e 'events\.jsonl|com\.satter0827\.TinyHikers/Diagnostics|UITestDiagnostics|deleteDiagnostics' \
+  -e 'Photokotoko-diagnostics\.json' \
+  "$executable"; then
+  echo "配布用の実行ファイルに開発用の診断処理が残っています。" >&2
+  exit 1
+else
+  test "$?" -eq 1 || exit 1
+fi
+unexpected=$(find "$app" \( -type f -o -type l \) \( -iname '*.jsonl' -o -iname '*.log' -o -iname 'world.json' \
+  -o -iname 'Photokotoko-diagnostics*.json' \
   -o -iname '*.xcconfig' -o -iname '*.p8' -o -iname '*.p12' -o -iname '*.pem' -o -iname '*.profraw' \
   -o -iname '*.key' -o -iname '*.keychain*' -o -iname '.env' -o -iname '.env.*' \) -print)
 if [ -n "$unexpected" ]; then

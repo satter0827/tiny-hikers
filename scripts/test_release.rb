@@ -86,7 +86,20 @@ class ReleaseTest < Minitest::Test
       File.chmod(0o700, binary)
       check = -> { Open3.capture2e("sh", "scripts/check-package.sh", app).last.success? }
       assert check.call
-      %w[.env .env.local local.key trace.LOG events.jsonl].each do |name|
+      [
+        "com.satter0827.TinyHikers.diagnostics", "Invalid game state", "Operation failed",
+        "events.jsonl", "com.satter0827.TinyHikers/Diagnostics",
+        "UITestDiagnostics", "deleteDiagnostics", "Photokotoko-diagnostics.json"
+      ].each do |marker|
+        File.binwrite(binary, "preview\0#{marker}")
+        refute check.call, marker
+      end
+      File.binwrite(binary, "preview")
+      report = File.join(contents, "Photokotoko-diagnostics 2.json")
+      File.symlink(binary, report)
+      refute check.call
+      File.delete(report)
+      %w[.env .env.local local.key trace.LOG events.jsonl Photokotoko-diagnostics.json].each do |name|
         path = File.join(contents, name)
         File.write(path, "fixture")
         refute check.call, name

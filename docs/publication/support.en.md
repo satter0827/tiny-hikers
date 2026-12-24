@@ -2,4 +2,8 @@
 
 If a photo will not open, check photo permissions and your connection to iCloud. If your saved playground is temporarily unavailable, reopen the app.
 
-Email {{contactEmail}} with what happened and what you did just before it. Sharing a record through Report a problem is optional. Please leave out personal photos, device identifiers and passwords.
+## Email support
+
+{{contactEmail}}
+
+To report a problem, open “Report a problem” in the menu and select what happened. Choose “Share” to include just the selected problem and the app version in an email. Please leave out personal photos, device identifiers and passwords.

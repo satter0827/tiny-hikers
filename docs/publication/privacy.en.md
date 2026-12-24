@@ -12,8 +12,8 @@ If you enable local sky and allow access, the app uses an approximate location f
 
 ## Sharing and support
 
-There is no tracking or advertising data collection. The device keeps actions, results, timestamps and app and OS versions from the current and previous sessions for up to seven days. You can delete these records in Report a problem.
+The app collects no data for tracking or advertising. It keeps no history of your actions or error details for problem reports.
 
-If you choose to share a report, it summarizes the app version, order, elapsed time and results of recent actions. It excludes photos, filenames and location. When you share reports or creations, the recipient you select handles them under its own policies.
+“Report a problem” shares only the problem you select and the app version. Closing the report clears your selection. When you share a creation or a report, the recipient’s policies apply.
 
 The developer uses your contact information and materials only to respond to your inquiry and investigate the problem, deletes them after handling it and does not provide them to third parties. Contact Support with questions or deletion requests.

@@ -8,6 +8,17 @@ import XCTest
         button.tap()
     }
 
+    private func selectMenuItem(
+        _ key: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let item = app.buttons[key]
+        XCTAssertTrue(item.waitForExistence(timeout: 8), key, file: file, line: line)
+        XCTAssertTrue(item.isEnabled, key, file: file, line: line)
+        // XCTest can return an invalid hit point for visible buttons in the menu's scroll view.
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5), key, file: file, line: line)
+    }
+
     private func openPhotoFromFrame(
         in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -32,19 +43,58 @@ import XCTest
         add(image)
     }
 
+    private func checkReportAndCancelSharing(in app: XCUIApplication) {
+        let preview = app.staticTexts["reportPreview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let report = preview.label
+        tap("shareDiagnostics", in: app)
+        let sheet = app.otherElements["ActivityListView"]
+        // On first use, the system sheet can appear well before it loads the two lines as one caption.
+        let sharePreviewTimeout: TimeInterval = 30
+        let caption = report.replacingOccurrences(of: "\n", with: " ")
+        let content = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@", caption))
+        XCTAssertTrue(content.firstMatch.waitForExistence(timeout: sharePreviewTimeout), caption)
+        // With large text, the share sheet expands and provides its own close button.
+        let close = sheet.buttons["header.closeButton"]
+        if close.exists {
+            close.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(preview.label, report)
+    }
+
     func testDiagnostics() {
         let app = launch()
         tap("menu", in: app)
-        tap("diagnostics", in: app)
+        selectMenuItem("diagnostics", in: app)
         let share = app.buttons["shareDiagnostics"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
-        XCTAssertEqual(share.label, "記録を共有")
-        XCTAssertFalse(app.staticTexts["共有する内容（JSON）"].exists)
-        XCTAssertFalse(app.staticTexts["診断情報を準備しています…"].exists)
+        XCTAssertEqual(share.label, "共有")
+        XCTAssertFalse(share.isEnabled)
+        let preview = app.staticTexts["reportPreview"]
+        XCTAssertFalse(preview.exists)
+        tap("report-openPhoto", in: app)
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.isEnabled)
+        XCTAssertTrue(
+            preview.label.wholeMatch(of: /写真を開けなかった\nアプリのバージョン \d+\.\d+\.\d+/) != nil, preview.label)
+        let original = preview.label
+        checkReportAndCancelSharing(in: app)
+        tap("report-other", in: app)
+        XCTAssertEqual(preview.label, original.replacingOccurrences(of: "写真を開けなかった", with: "その他"))
+        checkReportAndCancelSharing(in: app)
+        tap("closeDiagnostics", in: app)
+        tap("menu", in: app)
+        selectMenuItem("diagnostics", in: app)
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertFalse(share.isEnabled)
+        XCTAssertFalse(preview.exists)
         tap("deleteDiagnostics", in: app)
         tap("削除する", in: app)
         XCTAssertTrue(app.staticTexts["diagnosticsDeleted"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["shareDiagnostics"].exists)
+        XCTAssertFalse(share.isEnabled)
         tap("closeDiagnostics", in: app)
         XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 5))
     }
@@ -106,7 +156,7 @@ import XCTest
         setLocalSky(true)
         setLocalSky(false)
         capture("sample-menu")
-        tap("Dogs", in: app)
+        selectMenuItem("Dogs", in: app)
         tap("back", in: app)
         let captureButton = app.buttons["capture"]
         XCTAssertTrue(captureButton.waitForNonExistence(timeout: 5))
@@ -140,7 +190,12 @@ import XCTest
         tap("menu", in: app)
         XCTAssertTrue(app.buttons["Cat"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["Cat"].label, cat)
-        tap("Cat", in: app)
+        selectMenuItem("diagnostics", in: app)
+        tap("report-other", in: app)
+        checkReportAndCancelSharing(in: app)
+        tap("closeDiagnostics", in: app)
+        tap("menu", in: app)
+        selectMenuItem("Cat", in: app)
         XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["capture"].label, replay)
         tap("capture", in: app)
@@ -172,7 +227,7 @@ import XCTest
         tap("add-tent", in: app)
         tap("tools", in: app)
         tap("menu", in: app)
-        tap("Dogs", in: app)
+        selectMenuItem("Dogs", in: app)
         tap("photos", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
         assertStage("こびと3人、遊び道具1個", in: app)
@@ -181,7 +236,7 @@ import XCTest
     func testPhotoSurvivesSamplesAndReset() {
         let app = launch(isolated: true)
         tap("menu", in: app)
-        tap("Dogs", in: app)
+        selectMenuItem("Dogs", in: app)
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         tap("photos", in: app)
         XCTAssertTrue(app.buttons["back"].waitForNonExistence(timeout: 5))
@@ -196,9 +251,9 @@ import XCTest
         tap("tools", in: app)
         capture("personal-photo")
         tap("menu", in: app)
-        tap("Dogs", in: app)
+        selectMenuItem("Dogs", in: app)
         tap("menu", in: app)
-        tap("Cat", in: app)
+        selectMenuItem("Cat", in: app)
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
@@ -208,7 +263,7 @@ import XCTest
         tap("menu", in: app)
         XCTAssertEqual(app.buttons["reset"].label, "遊び場をリセット")
         capture("play-menu")
-        tap("reset", in: app)
+        selectMenuItem("reset", in: app)
         XCTAssertTrue(
             app.staticTexts["すべての写真の道と道具、仲間、リプレイが消えます。元の写真と保存した作品は残ります。"].waitForExistence(timeout: 5))
         capture("reset-confirmation")
@@ -254,8 +309,10 @@ import XCTest
         assertStage("こびと4人、遊び道具1個", in: app)
         tap("resume", in: app)
         tap("menu", in: app)
-        tap("diagnostics", in: app)
-        XCTAssertTrue(app.buttons["shareDiagnostics"].waitForExistence(timeout: 5))
+        selectMenuItem("diagnostics", in: app)
+        tap("report-movement", in: app)
+        XCTAssertTrue(app.staticTexts["reportPreview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shareDiagnostics"].isEnabled)
         XCTAssertFalse(
             app.staticTexts.allElementsBoundByIndex.contains {
                 $0.label.contains("{") || $0.label.contains("/") || $0.label.contains(".json")
@@ -268,7 +325,7 @@ import XCTest
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = launch()
         tap("menu", in: app)
-        tap("Cat", in: app)
+        selectMenuItem("Cat", in: app)
         XCTAssertTrue(app.buttons["capture"].waitForExistence(timeout: 5))
         for key in ["photos", "team", "tools", "capture", "sound", "menu"] {
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.height, 44, key)
@@ -308,7 +365,7 @@ import XCTest
         XCTAssertTrue(app.buttons["share-video"].waitForNonExistence(timeout: 5))
         tap("close", in: app)
         tap("menu", in: app)
-        tap("edit", in: app)
+        selectMenuItem("edit", in: app)
         XCTAssertTrue(app.buttons["switch-tool"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["commit"].label, "完成")
         capture("draw-path")
@@ -317,7 +374,7 @@ import XCTest
             forDuration: 0.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
         tap("commit", in: app)
         tap("menu", in: app)
-        tap("Flan", in: app)
+        selectMenuItem("Flan", in: app)
         capture("pudding")
         tap("toggle-pause", in: app)
         tap("tools", in: app)
@@ -331,7 +388,7 @@ import XCTest
         tap("tools", in: app)
         tap("resume", in: app)
         tap("menu", in: app)
-        tap("Dogs", in: app)
+        selectMenuItem("Dogs", in: app)
         tap("tools", in: app)
         capture("playground")
         let bridge = app.buttons["add-bridge"]

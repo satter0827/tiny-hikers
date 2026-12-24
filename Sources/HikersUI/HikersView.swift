@@ -12,6 +12,21 @@ private let ink = Color(red: 0.045, green: 0.087, blue: 0.18)
 private let cream = Color(red: 1, green: 0.956, blue: 0.836)
 private let gold = Color(red: 1, green: 0.76, blue: 0.06)
 
+extension Diagnostics {
+    static func forApp(temporary: Bool, supportDirectory: () -> URL = { .applicationSupportDirectory })
+        -> Self?
+    {
+        #if DEBUG
+            let folder = temporary ? "UITestDiagnostics" : "Diagnostics"
+            return Self(
+                directory: supportDirectory().appending(
+                    path: "com.satter0827.TinyHikers/\(folder)", directoryHint: .isDirectory))
+        #else
+            return nil
+        #endif
+    }
+}
+
 public struct HikersView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.timeZone) private var zone
@@ -29,11 +44,7 @@ public struct HikersView: View {
     #else
         private static let temporary = false
     #endif
-    private static let diagnostics = Diagnostics(
-        directory: URL.applicationSupportDirectory.appending(
-            path: temporary
-                ? "com.satter0827.TinyHikers/UITestDiagnostics" : "com.satter0827.TinyHikers/Diagnostics",
-            directoryHint: .isDirectory))
+    private static let diagnostics: Diagnostics? = Diagnostics.forApp(temporary: temporary)
     @ViewState private var showingDiagnostics = false
     private static let checkpointInterval = 5.0
     @ViewState private var media: MediaSession
@@ -124,7 +135,9 @@ public struct HikersView: View {
                 !studio.awaitingRecovery,
                 !choosingShare, message == nil
             else {
-                studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
+                #if DEBUG
+                    studio.noteSuspension(options ? .menu : busy ? .processing : .dialog)
+                #endif
                 return
             }
             let events = studio.advance(now: now)
@@ -143,7 +156,7 @@ public struct HikersView: View {
             } else {
                 studio.retryRestore(); refreshLibrary()
             }
-            Trace(Self.diagnostics).record(
+            studio.operation()?.record(
                 new == .active ? .active : new == .background ? .background : .inactive,
                 .notice, Evidence(tick: studio.game.tick))
         }
@@ -181,7 +194,7 @@ public struct HikersView: View {
             switch result {
             case .success(let url): media.openFile(url)
             case .failure(let error):
-                Trace(Self.diagnostics).record(.photoFailed, .error, reason: .picker, error: error)
+                studio.operation()?.record(.photoFailed, .error, reason: .picker, error: error)
                 message = playText("error.open")
             }
         }
@@ -209,10 +222,11 @@ public struct HikersView: View {
             }
         #endif
         .sheet(isPresented: $showingDiagnostics) {
-            DiagnosticPanel(diagnostics: Self.diagnostics)
-                #if os(iOS)
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                #endif
+            #if DEBUG
+                DiagnosticPanel(diagnostics: Self.diagnostics)
+            #else
+                DiagnosticPanel()
+            #endif
         }
         .alert(
             message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
@@ -253,7 +267,7 @@ public struct HikersView: View {
         }
         .onDisappear {
             studio.interrupt(); checkpoint(.exit); media.cancelTask(); media.shared = nil; sound.stop()
-            Trace(Self.diagnostics).record(.disappeared)
+            studio.operation()?.record(.disappeared)
         }
     }
 

@@ -15,14 +15,11 @@ public struct Photo: Sendable {
 
     public init(image: CGImage, subjects: Subjects?) {
         self.image = image
-        if let trace = Trace.current {
-            paths = trace.measure("Terrain") { Self.terrain(image, subjects: subjects) }
-            trace.record(
-                .terrainReady, .notice, reason: paths.isEmpty ? .manual : .automatic,
-                Evidence(count: paths.count))
-        } else {
-            paths = Self.terrain(image, subjects: subjects)
-        }
+        let trace = Trace.current
+        paths = Trace.measure("Terrain", trace: trace) { Self.terrain(image, subjects: subjects) }
+        trace?.record(
+            .terrainReady, .notice, reason: paths.isEmpty ? .manual : .automatic,
+            Evidence(count: paths.count))
     }
 
     package static func openFile(_ data: Data) async throws -> (Photo, String) {

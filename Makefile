@@ -1,6 +1,6 @@
 SWIFT_FILES = Package.swift Sources Tests Tools App
 
-.PHONY: doctor docs format lint test check mac run simulator release device device-release logs diagnose diagnose-simulator diagnose-device diagnose-test
+.PHONY: doctor docs format lint test test-release check mac run simulator release device device-release logs diagnose diagnose-simulator diagnose-device diagnose-test
 
 doctor:
 	sw_vers
@@ -24,7 +24,11 @@ lint:
 test:
 	bash scripts/test-mac.sh
 
-check: docs lint test mac
+# Use the same build system as the packaged Mac app, independent of SwiftPM defaults.
+test-release:
+	swift test --build-system swiftbuild -c release --disable-xctest
+
+check: docs lint test mac test-release
 	ruby scripts/version.rb check
 	ruby scripts/test_release.rb
 	ruby scripts/test_verification.rb

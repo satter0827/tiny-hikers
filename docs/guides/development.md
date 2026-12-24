@@ -44,7 +44,7 @@ git switch --no-track -c feature/photo-navigation origin/develop
 
 ### 動作を確認する
 
-1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
+1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、開発版と配布版の単体テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
 2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で初回の白い枠、おためしからの復帰、再起動とリセット、こびとと遊び道具の追加、リプレイ、共有の取消、道の編集を検査します。4言語の写真選択、見本、リプレイの表示、英語の大きな文字、日本語の人数と個数、共有範囲、一時停止中の写真送り、不具合報告とリセットの確認文も照合します。再起動の検査には同梱画像と専用の一時保存先を使います。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
 3. `make release` で実機向けに署名なしでビルドし、arm64、4言語の表示名と写真の閲覧と追加の目的文、画面の翻訳ファイルを検査します。この成果物だけでは端末にインストールできません。
 4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。
@@ -62,6 +62,7 @@ git switch --no-track -c feature/photo-navigation origin/develop
 |---|---|
 | 文書・設定・要件の対応 | `make docs` |
 | Swiftの処理とカバレッジ | `make test` |
+| 配布版の単体テストと過去の診断ファイルの保護 | `make test-release` |
 | 特定の画面操作 | `make simulator UI_TESTS="TinyHikersUITests/LaunchTests/testLivePlay"` |
 | すべての画面操作 | `make simulator` |
 | 実機向けの未署名ビルド | `make release` |
@@ -121,6 +122,10 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 
 ### 不具合を調べる
 
+配布版（Release）の報告でわかるのは、本人が選んだ不具合の種類とアプリのバージョンだけです。アプリは診断履歴を作らず、OSログに出力しません。提供された情報を手がかりに、見本や合成データを使って開発版（Debug）で再現してください。
+
+次のコマンドは開発版の調査に使います。配布版は以前の診断ファイルに触れないため、同じ端末に開発版の履歴が残っている場合があります。記録の時刻とビルドを確認してください。不要な履歴は開発版の「不具合を報告」から「記録を削除」で消せます。
+
 | 対象 | コマンド |
 |---|---|
 | Macでリアルタイムに読む | `make logs` |
@@ -132,12 +137,12 @@ SwiftUIの画面、OSの共有・保存画面、音声再生は操作で検証�
 コマンドはGitの対象外である `.build/runs/<実行ID>/diagnostics/` にJSONと時系列のテキストを保存します。Macや端末からの取得では直近7日分が対象です。壊れた行は内容を表示せずに除きます。
 取得に失敗したときは、前回の結果に `.previous` が付きます。今回の証拠として使わないでください。次の取得が成功すると前回分は消えます。調査後に不要な資料を削除してください。
 複数のシミュレータが起動中なら `SIMULATOR_ID=識別子` を指定します。UI検査は `-volatile-world` で見本だけを使い、履歴も分けます。取得するときは `UITEST=1` を付けます。
-実機はロックを解除し、開発用の署名でインストールしたアプリを使います。購入者の端末から自動で取得する機能はありません。
+実機はロックを解除し、`make device` でインストールしたDebug版を使います。購入者の端末から自動で取得する機能はありません。
 
 `make simulator` は必要なときだけ端末を起動し、今回の検査で更新された履歴を取得してから元の起動状態に戻します。
 `make diagnose-test` は最新のテスト結果と、同じ名前の `.jsonl` から検査の開始・終了時刻に収まる直近50件をまとめます。期間や履歴を確認できなければ、検査結果だけを出力します。複数のテストを含む場合は、失敗した操作の時刻と照合してください。
 
-共有された報告では、同じ操作番号の処理を順番に確認します。番号はその報告の中だけで有効です。以下は開発端末から取得した履歴を使う手順です。
+開発端末から取得した履歴を次の手順で調べます。
 
 1. 現象の時刻、版、ビルドを確認します。対象の `session` で `sequence` を順に読み、`operation` が同じ処理を追います。写真を開く操作は `photoStarted` から始まり、保存が終わると `saved` と `committed` が続きます。輪郭を調べた場合は `terrainReady`、読み込めない記録の置き換えを確認した場合は `recoveryRequested` が残ります。取り消しや失敗は `cancelled`、`photoFailed`、`saveFailed` で確認できます。
 2. `event` と `reason` をコードから検索します。例えば `restoreMissing` は保存なし、`restoreFailed` と `manifestDecode` は保存内容を解釈できなかったことを示します。
