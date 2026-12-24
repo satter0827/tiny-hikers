@@ -44,7 +44,7 @@ git switch --no-track -c feature/photo-navigation origin/develop
 
 ### 動作を確認する
 
-1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
+1. Macで `make doctor` を実行してツールを確認します。`make format` でSwiftの書式を整え、`make check` で文書、lint、型検査を含むビルド、開発版と配布版の単体テスト、カバレッジ、MacのReleaseビルドを実行します。`make run` でアプリを起動します。
 2. Xcodeの設定でiOSのシミュレータを導入します。`make simulator` で初回の白い枠、おためしからの復帰、再起動とリセット、こびとと遊び道具の追加、リプレイ、共有の取消、道の編集を検査します。4言語の写真選択、見本、リプレイの表示、英語の大きな文字、日本語の人数と個数、共有範囲、一時停止中の写真送り、不具合報告とリセットの確認文も照合します。再起動の検査には同梱画像と専用の一時保存先を使います。端末を指定する場合は `xcrun simctl list devices available` で識別子を確認し、`SIMULATOR_ID=識別子 make simulator` を実行します。
 3. `make release` で実機向けに署名なしでビルドし、arm64、4言語の表示名と写真の閲覧と追加の目的文、画面の翻訳ファイルを検査します。この成果物だけでは端末にインストールできません。
 4. 実機で試す場合はXcodeにApple Accountを追加し、開発用のiPhoneを接続します。`App/Signing.secrets.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` を記入します。`App/TinyHikers.xcodeproj` を開き、TinyHikersと接続したiPhoneを選んで実行します。ターミナルでは `xcrun devicectl list devices` で識別子を確認し、`DEVICE_ID=識別子 make device` で署名付きのビルド、導入、起動を行えます。

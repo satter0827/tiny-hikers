@@ -89,13 +89,17 @@ class ReleaseTest < Minitest::Test
       [
         "com.satter0827.TinyHikers.diagnostics", "Invalid game state", "Operation failed",
         "events.jsonl", "com.satter0827.TinyHikers/Diagnostics",
-        "com.satter0827.TinyHikers/UITestDiagnostics", "Photokotoko-diagnostics.json"
+        "UITestDiagnostics", "deleteDiagnostics", "Photokotoko-diagnostics.json"
       ].each do |marker|
         File.binwrite(binary, "preview\0#{marker}")
         refute check.call, marker
       end
       File.binwrite(binary, "preview")
-      %w[.env .env.local local.key trace.LOG events.jsonl].each do |name|
+      report = File.join(contents, "Photokotoko-diagnostics 2.json")
+      File.symlink(binary, report)
+      refute check.call
+      File.delete(report)
+      %w[.env .env.local local.key trace.LOG events.jsonl Photokotoko-diagnostics.json].each do |name|
         path = File.join(contents, name)
         File.write(path, "fixture")
         refute check.call, name

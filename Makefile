@@ -25,6 +25,7 @@ test:
 	bash scripts/test-mac.sh
 
 check: docs lint test mac
+	swift test -c release --disable-xctest
 	ruby scripts/version.rb check
 	ruby scripts/test_release.rb
 	ruby scripts/test_verification.rb

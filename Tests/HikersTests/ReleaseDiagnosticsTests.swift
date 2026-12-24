@@ -6,12 +6,12 @@ import Synchronization
 import Testing
 
 #if !DEBUG
-    @MainActor @Test(arguments: [false, true]) func releaseDiagnosticsLeaveNoHistoryOnDisk(
-        previousLog: Bool
+    @MainActor @Test(arguments: [false, true], [false, true]) func releaseDiagnosticsLeaveNoHistoryOnDisk(
+        previousLog: Bool, temporary: Bool
     ) async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let app = root.appending(path: "com.satter0827.TinyHikers")
-        let folder = app.appending(path: "Diagnostics")
+        let folder = app.appending(path: temporary ? "UITestDiagnostics" : "Diagnostics")
         let file = folder.appending(path: "events.jsonl")
         let manager = FileManager.default
         try manager.createDirectory(at: app, withIntermediateDirectories: true)
@@ -23,7 +23,7 @@ import Testing
         }
         var directoryRequests = 0
         for _ in 0..<2 {
-            let diagnostics: Diagnostics? = Diagnostics.forApp(temporary: false) {
+            let diagnostics: Diagnostics? = Diagnostics.forApp(temporary: temporary) {
                 directoryRequests += 1
                 return root
             }
